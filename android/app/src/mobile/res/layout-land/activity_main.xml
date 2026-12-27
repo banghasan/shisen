@@ -371,7 +371,7 @@
             android:id="@+id/layout_aurora_top"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
+            android:minHeight="42dp"
             android:background="@drawable/bg_aurora_header">
 
             <!-- Normal Header Bar -->
@@ -379,11 +379,11 @@
                 android:id="@+id/layout_top_normal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
+                android:minHeight="42dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="4dp">
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="3dp">
 
                 <!-- Active Category Badge -->
                 <TextView
@@ -396,12 +396,12 @@
                     android:text="@string/badge_this_season"
                     android:textColor="@color/text_frost_bright"
                     android:background="@drawable/bg_badge_frost"
-                    android:textSize="10.5sp"
+                    android:textSize="9.5sp"
                     android:fontFamily="sans-serif-bold"
                     android:letterSpacing="0.06"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:paddingVertical="4dp" />
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingVertical="3dp" />
 
                 <!-- Loading Spinner -->
                 <ProgressBar
@@ -438,14 +438,14 @@
                         android:id="@+id/btn_toku_filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
+                        android:minHeight="34dp"
                         android:layout_marginStart="8dp"
                         android:background="@drawable/bg_badge_frost"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="10dp"
-                        android:paddingVertical="6dp"
+                        android:paddingVertical="4dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/action_filter"
@@ -458,14 +458,14 @@
                         android:id="@+id/btn_clear_history_all"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
+                        android:minHeight="34dp"
                         android:layout_marginStart="8dp"
                         android:background="@drawable/bg_badge_danger"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="10dp"
-                        android:paddingVertical="6dp"
+                        android:paddingVertical="4dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/action_clear_all"
@@ -484,7 +484,7 @@
                     android:id="@+id/layout_pagination"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minHeight="40dp"
+                    android:minHeight="36dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:paddingHorizontal="4dp"
@@ -495,7 +495,7 @@
                         android:id="@+id/btn_prev_page"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="36dp"
+                        android:minHeight="32dp"
                         android:background="@drawable/bg_floating_page_button"
                         android:clickable="true"
                         android:focusable="true"
@@ -514,7 +514,7 @@
                         android:id="@+id/tv_page_indicator"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="36dp"
+                        android:minHeight="32dp"
                         android:layout_marginHorizontal="4dp"
                         android:background="@drawable/bg_floating_page_indicator"
                         android:gravity="center"
@@ -531,7 +531,7 @@
                         android:id="@+id/btn_next_page"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="36dp"
+                        android:minHeight="32dp"
                         android:background="@drawable/bg_floating_page_button"
                         android:clickable="true"
                         android:focusable="true"

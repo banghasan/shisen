@@ -19,7 +19,7 @@
             android:id="@+id/layout_aurora_top"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="56dp"
+            android:minHeight="48dp"
             android:background="@drawable/bg_aurora_header">
 
             <!-- Normal State: SAO HUD Emblem + Branding Logo + Menu Badge + Search Trigger -->
@@ -27,18 +27,18 @@
                 android:id="@+id/layout_top_normal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="56dp"
+                android:minHeight="48dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp">
 
                 <!-- Shisen Emblem -->
                 <ImageView
                     android:id="@+id/iv_header_emblem"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginEnd="5dp"
                     android:background="@null"
                     android:padding="0dp"
                     android:src="@drawable/ic_shisen_emblem"
@@ -53,7 +53,7 @@
                     android:layout_height="wrap_content"
                     android:text="SHISEN"
                     android:textColor="@color/accent_glacial"
-                    android:textSize="18sp"
+                    android:textSize="16sp"
                     android:fontFamily="sans-serif-black"
                     android:letterSpacing="0.10"
                     android:singleLine="true" />
@@ -63,10 +63,10 @@
                     android:id="@+id/tv_app_logo_kanji"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="3dp"
                     android:text="@string/app_logo_kanji"
                     android:textColor="@color/anime_iris_violet"
-                    android:textSize="11.5sp"
+                    android:textSize="10.5sp"
                     android:fontFamily="sans-serif-bold"
                     android:singleLine="true" />
 
@@ -75,15 +75,15 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp">
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp">
 
                     <TextView
                         android:id="@+id/tv_current_menu_badge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="start|center_vertical"
-                        android:minHeight="24dp"
+                        android:minHeight="22dp"
                         android:gravity="center"
                         android:maxWidth="112dp"
                         android:maxLines="1"
@@ -91,11 +91,11 @@
                         android:text="@string/badge_this_season"
                         android:textColor="@color/text_frost_bright"
                         android:background="@drawable/bg_badge_frost"
-                        android:textSize="9.5sp"
+                        android:textSize="9sp"
                         android:fontFamily="sans-serif-bold"
                         android:letterSpacing="0.06"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp" />
+                        android:paddingHorizontal="7dp"
+                        android:paddingVertical="3dp" />
                 </FrameLayout>
 
                 <!-- Header Loading Spinner -->
@@ -110,11 +110,11 @@
                 <!-- Surprise Card Random Anime Trigger -->
                 <ImageView
                     android:id="@+id/btn_surprise_trigger"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_search_capsule"
-                    android:padding="9dp"
+                    android:padding="8dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_surprise_card"
                     app:tint="@color/accent_glacial"
@@ -125,11 +125,11 @@
                 <!-- Compact Downloads Manager Trigger -->
                 <ImageView
                     android:id="@+id/btn_downloads_trigger"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_search_capsule"
-                    android:padding="10dp"
+                    android:padding="8dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_download"
                     app:tint="@color/accent_glacial"
@@ -142,12 +142,12 @@
                     android:id="@+id/btn_search_trigger"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minWidth="40dp"
-                    android:minHeight="40dp"
+                    android:minWidth="36dp"
+                    android:minHeight="36dp"
                     android:background="@drawable/bg_search_capsule"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="8dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="6dp"
                     android:clickable="true"
                     android:focusable="true">
 
@@ -165,7 +165,7 @@
                         android:layout_marginStart="6dp"
                         android:text="@string/search_capsule"
                         android:textColor="@color/text_frost_subtle"
-                        android:textSize="11.5sp"
+                        android:textSize="11sp"
                         android:fontFamily="sans-serif"
                         android:maxLines="1"
                         android:ellipsize="end" />
@@ -177,17 +177,17 @@
                 android:id="@+id/layout_top_search_fluid"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="56dp"
+                android:minHeight="48dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingHorizontal="8dp"
-                android:paddingVertical="6dp"
+                android:paddingVertical="4dp"
                 android:visibility="gone">
 
                 <ImageButton
                     android:id="@+id/btn_collapse_search"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:background="?android:attr/selectableItemBackground"
                     android:src="@drawable/ic_arrow_back"
                     app:tint="@color/accent_glacial"
@@ -199,7 +199,7 @@
                     android:id="@+id/layout_search_input_box"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:minHeight="42dp"
+                    android:minHeight="36dp"
                     android:layout_weight="1"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_search_capsule"
@@ -218,7 +218,7 @@
                         android:id="@+id/et_search"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:layout_weight="1"
                         android:layout_marginStart="8dp"
                         android:paddingVertical="8dp"
@@ -234,8 +234,8 @@
 
                     <ImageView
                         android:id="@+id/btn_clear_search"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:padding="10dp"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_close"

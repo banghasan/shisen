@@ -2,6 +2,12 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.16] - 2026-12-27
+
+### Diperbarui
+- **Ikon Vektor Perempuan Header & Perampingan Header Compact (`ic_shisen_emblem.xml`, `MainActivity.java`, `activity_main.xml`, `mobile/res/layout-land/activity_main.xml`, `tv/res/layout/activity_main.xml`):**
+  - Memperbarui emblem vektor header `ic_shisen_emblem` dengan desain karakter perempuan adaptif tema serta merampingkan tata letak header compact di Mobile (portrait/lanskap) dan Android TV.
+
 ## [1.5.15] - 2026-12-27
 
 ### Diperbarui

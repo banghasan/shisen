@@ -547,17 +547,17 @@
             android:id="@+id/layout_aurora_top"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="52dp">
+            android:minHeight="46dp">
 
             <!-- Normal TV Header Bar -->
             <LinearLayout
                 android:id="@+id/layout_top_normal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="52dp"
+                android:minHeight="46dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingVertical="4dp">
+                android:paddingVertical="3dp">
 
                 <!-- Active Category Badge -->
                 <TextView
@@ -567,13 +567,13 @@
                     android:text="@string/badge_this_season"
                     android:textColor="@color/text_frost_bright"
                     android:background="@drawable/bg_tv_glass_badge"
-                    android:textSize="11.5sp"
+                    android:textSize="10.5sp"
                     android:fontFamily="sans-serif-bold"
                     android:letterSpacing="0.08"
                     android:maxLines="1"
                     android:ellipsize="end"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp" />
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp" />
 
                 <!-- Loading Spinner -->
                 <ProgressBar
@@ -609,14 +609,14 @@
                         android:id="@+id/btn_toku_filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:layout_marginStart="10dp"
                         android:background="@drawable/bg_tv_button_focused"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="8dp"
+                        android:paddingVertical="5dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/action_filter"
@@ -629,14 +629,14 @@
                         android:id="@+id/btn_clear_history_all"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:layout_marginStart="10dp"
                         android:background="@drawable/bg_tv_button_focused"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="8dp"
+                        android:paddingVertical="5dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/action_clear_all"
@@ -655,7 +655,7 @@
                     android:id="@+id/layout_pagination"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minHeight="42dp"
+                    android:minHeight="40dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:visibility="gone">
@@ -664,13 +664,13 @@
                         android:id="@+id/btn_prev_page"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:background="@drawable/bg_tv_button_focused"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="8dp"
+                        android:paddingVertical="5dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/page_prev"
@@ -682,12 +682,12 @@
                         android:id="@+id/tv_page_indicator"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:layout_marginHorizontal="6dp"
                         android:background="@drawable/bg_tv_glass_badge"
                         android:gravity="center"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="8dp"
+                        android:paddingVertical="5dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text=""
@@ -699,13 +699,13 @@
                         android:id="@+id/btn_next_page"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="36dp"
                         android:background="@drawable/bg_tv_button_focused"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="8dp"
+                        android:paddingVertical="5dp"
                         android:maxLines="1"
                         android:ellipsize="end"
                         android:text="@string/page_next"
@@ -720,10 +720,10 @@
                 android:id="@+id/layout_top_search_fluid"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="52dp"
+                android:minHeight="46dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingVertical="4dp"
+                android:paddingVertical="3dp"
                 android:visibility="gone">
 
                 <ImageButton

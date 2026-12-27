@@ -482,7 +482,7 @@ public class MainActivity extends AppCompatActivity {
             float d = getResources().getDisplayMetrics().density;
             android.view.ViewGroup.LayoutParams lp = ivHeaderEmblem.getLayoutParams();
             if (lp != null) {
-                int sz = Math.round(28f * d);
+                int sz = Math.round(24f * d);
                 if (lp.width != sz || lp.height != sz) {
                     lp.width = sz;
                     lp.height = sz;
@@ -703,7 +703,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (tvAppLogo != null && !hasSidebar) {
             tvAppLogo.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                    isEditorial ? 19f : (isCompact ? 15.5f : (isShelf ? 17.5f : 18f)));
+                    isEditorial ? 17f : (isCompact ? 14.5f : 16f));
             tvAppLogo.setLetterSpacing(isEditorial ? 0.16f : (isCompact ? 0.06f : (isShelf ? 0.09f : 0.10f)));
         }
         if (tvAppLogoKanji != null && !hasSidebar) {
@@ -717,7 +717,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (tvCurrentMenuBadge != null) {
             tvCurrentMenuBadge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                    isEditorial ? 10f : (isCompact ? 9f : 9.5f));
+                    isEditorial ? 9.5f : (isCompact ? 8.5f : 9f));
             tvCurrentMenuBadge.setLetterSpacing(isEditorial ? 0.09f : (isCompact ? 0.04f : 0.06f));
         }
         if (scrollSubFilters != null) {
@@ -748,8 +748,8 @@ public class MainActivity extends AppCompatActivity {
                 child.setVisibility(showSearchLabel ? View.VISIBLE : View.GONE);
             }
         }
-        int padH = Math.round((showSearchLabel ? 10f : 0f) * density);
-        int padV = Math.round(8f * density);
+        int padH = Math.round((showSearchLabel ? 8f : 0f) * density);
+        int padV = Math.round(6f * density);
         if (btnSearchTrigger.getPaddingLeft() != padH || btnSearchTrigger.getPaddingTop() != padV) {
             btnSearchTrigger.setPadding(padH, padV, padH, padV);
         }
@@ -919,8 +919,8 @@ public class MainActivity extends AppCompatActivity {
             if (layoutAuroraTop != null) {
                 currentHeaderTopInset = topInset;
                 int baseDp = hasSidebar
-                        ? (isEditorial ? 52 : 48)
-                        : (isCompact ? 52 : (isEditorial ? 58 : 56));
+                        ? (isEditorial ? 46 : 42)
+                        : (isCompact ? 46 : (isEditorial ? 50 : 48));
                 int baseHeight = Math.round(baseDp * density);
                 ViewGroup.LayoutParams lp = layoutAuroraTop.getLayoutParams();
                 if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
