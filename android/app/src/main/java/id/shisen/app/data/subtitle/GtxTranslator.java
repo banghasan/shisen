@@ -179,13 +179,14 @@ public class GtxTranslator {
                                 if (callback != null) {
                                     callback.onProgress(doneNow, totalCues);
                                     if (batchTranslatedCount > 0
-                                            && (translatedTotalCount.get() * 100 / Math.max(1, doneNow)) > 25) {
+                                            && (translatedTotalCount.get() * 100 / Math.max(1, totalCues)) >= 75) {
                                         List<SubtitleCue> contiguous = new ArrayList<>();
                                         for (int k = 0; k < numBatches && batchResults[k] != null; k++) {
                                             contiguous.addAll(batchResults[k]);
                                         }
                                         if (!contiguous.isEmpty()) {
-                                            callback.onPartialSuccess(contiguous);
+                                            callback.onPartialSuccess(
+                                                    SmartLexicon.sanitizeCuesWithContext(contiguous, "gtx+", 3, 15.0));
                                         }
                                     }
                                 }

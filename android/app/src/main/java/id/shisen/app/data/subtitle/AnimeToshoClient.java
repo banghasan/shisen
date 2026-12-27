@@ -108,7 +108,13 @@ public class AnimeToshoClient {
                         List<String[]> batchEntries = new ArrayList<>();
                         for (int i = 0; i < Math.min(items.length(), 20); i++) {
                             JSONObject it = items.getJSONObject(i);
-                            String torrentTitle = it.optString("article_title", it.optString("title", it.optString("torrent_name", "")));
+                            String torrentTitle = it.optString("title", "");
+                            if (torrentTitle.isEmpty() || "null".equals(torrentTitle)) {
+                                torrentTitle = it.optString("torrent_name", "");
+                            }
+                            if (torrentTitle.isEmpty() || "null".equals(torrentTitle)) {
+                                torrentTitle = it.optString("article_title", "");
+                            }
                             String tId = it.optString("id", "");
                             if (tId.isEmpty()) continue;
 

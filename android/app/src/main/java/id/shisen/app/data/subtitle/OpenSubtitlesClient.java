@@ -58,10 +58,24 @@ public class OpenSubtitlesClient {
                         .readTimeout(3, TimeUnit.SECONDS)
                         .build();
                 String cleanTitle = cleanAnimeTitle(title);
-                String imdbId = resolveImdbId(client, cleanTitle, isMovie);
+                String[] imdbMatch = resolveImdbMatch(client, cleanTitle, isMovie);
 
                 List<SubtitleSearchResult> results = new ArrayList<>();
-                if (!imdbId.isEmpty()) {
+                if (imdbMatch != null && !imdbMatch[0].isEmpty()) {
+                    String imdbId = imdbMatch[0];
+                    String matchedName = imdbMatch[1];
+                    boolean fellBackToBase = "1".equals(imdbMatch[2]);
+                    if (!isMovie && season == 1 && (fellBackToBase || cleanTitle.contains(":") || cleanTitle.contains(" - ")
+                            || (!matchedName.isEmpty() && TitleMatcher.normalize(matchedName).length() < TitleMatcher.normalize(cleanTitle).length()))) {
+                        int resolvedSeason = resolveAniListSeason(client, cleanTitle);
+                        if (resolvedSeason > 1) {
+                            season = resolvedSeason;
+                        } else if (fellBackToBase || resolvedSeason < 1) {
+                            // Jangan query :1:episode.json untuk sequel/arc yang season aslinya tidak terkonfirmasi
+                            if (callback != null) callback.onSuccess(results);
+                            return;
+                        }
+                    }
                     // Movie memakai /subtitles/movie/{imdbId}.json; series memakai /subtitles/series/{imdbId}:S:E.json
                     String stremioUrl = isMovie
                             ? "https://opensubtitles-v3.strem.io/subtitles/movie/" + imdbId + ".json"
@@ -155,22 +169,25 @@ public class OpenSubtitlesClient {
         }).start();
     }
 
-    private static String resolveImdbId(OkHttpClient client, String cleanTitle, boolean isMovie) {
-        String imdb = queryCinemetaImdbId(client, cleanTitle, isMovie);
-        if (!imdb.isEmpty()) return imdb;
+    private static String[] resolveImdbMatch(OkHttpClient client, String cleanTitle, boolean isMovie) {
+        String[] direct = queryCinemetaImdbMatch(client, cleanTitle, isMovie);
+        if (direct != null) return direct;
         // Fallback base title sebelum ':' atau ' - ' untuk arc sequel (mis. "Tokyo Revengers: Tenjiku-hen")
         int sep = cleanTitle.indexOf(':');
         if (sep < 0) sep = cleanTitle.indexOf(" - ");
         if (sep > 2) {
             String baseTitle = cleanTitle.substring(0, sep).trim();
             if (!baseTitle.isEmpty()) {
-                return queryCinemetaImdbId(client, baseTitle, isMovie);
+                String[] base = queryCinemetaImdbMatch(client, baseTitle, isMovie);
+                if (base != null) {
+                    return new String[]{base[0], base[1], "1"};
+                }
             }
         }
-        return "";
+        return null;
     }
 
-    private static String queryCinemetaImdbId(OkHttpClient client, String queryTitle, boolean isMovie) {
+    private static String[] queryCinemetaImdbMatch(OkHttpClient client, String queryTitle, boolean isMovie) {
         String catalogType = isMovie ? "movie" : "series";
         try {
             String cinemetaUrl = "https://v3-cinemeta.strem.io/catalog/" + catalogType + "/top/search=" + URLEncoder.encode(queryTitle, "UTF-8") + ".json";
@@ -186,7 +203,7 @@ public class OpenSubtitlesClient {
                             String name = m.optString("name", "");
                             if (imdb.startsWith("tt")) {
                                 if (name.isEmpty() || TitleMatcher.isTitleMatch(queryTitle, name)) {
-                                    return imdb;
+                                    return new String[]{imdb, name, "0"};
                                 }
                             }
                         }
@@ -194,7 +211,69 @@ public class OpenSubtitlesClient {
                 }
             }
         } catch (Exception ignored) {}
-        return "";
+        return null;
+    }
+
+    /** Hitung kedalaman season TV (1 + jumlah PREQUEL TV/TV_SHORT, maks 4 hop) via AniList. */
+    private static int resolveAniListSeason(OkHttpClient client, String searchTitle) {
+        if (searchTitle == null || searchTitle.isEmpty()) return -1;
+        try {
+            String searchQuery = "query ($search: String) { Media(search: $search, type: ANIME) { id relations { edges { relationType node { id format } } } } }";
+            JSONObject vars = new JSONObject().put("search", searchTitle);
+            JSONObject media = queryAniListMedia(client, searchQuery, vars);
+            if (media == null) return -1;
+
+            int season = 1;
+            java.util.Set<Integer> visited = new java.util.HashSet<>();
+            int curId = media.optInt("id", 0);
+            if (curId > 0) visited.add(curId);
+
+            String hopQuery = "query ($id: Int) { Media(id: $id, type: ANIME) { relations { edges { relationType node { id format } } } } }";
+            for (int hop = 0; hop < 4 && media != null; hop++) {
+                int prevId = findTvPrequelId(media);
+                if (prevId <= 0 || !visited.add(prevId)) break;
+                season++;
+                media = queryAniListMedia(client, hopQuery, new JSONObject().put("id", prevId));
+            }
+            return season;
+        } catch (Exception ignored) {
+            return -1;
+        }
+    }
+
+    private static JSONObject queryAniListMedia(OkHttpClient client, String query, JSONObject variables) {
+        try {
+            JSONObject payload = new JSONObject().put("query", query).put("variables", variables);
+            okhttp3.RequestBody body = okhttp3.RequestBody.create(
+                    payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            Request req = new Request.Builder().url("https://graphql.anilist.co").post(body).build();
+            try (Response resp = client.newCall(req).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    JSONObject root = new JSONObject(resp.body().string());
+                    JSONObject data = root.optJSONObject("data");
+                    return data != null ? data.optJSONObject("Media") : null;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static int findTvPrequelId(JSONObject media) {
+        JSONObject rels = media.optJSONObject("relations");
+        JSONArray edges = rels != null ? rels.optJSONArray("edges") : null;
+        if (edges == null) return 0;
+        for (int i = 0; i < edges.length(); i++) {
+            JSONObject edge = edges.optJSONObject(i);
+            if (edge == null || !"PREQUEL".equalsIgnoreCase(edge.optString("relationType"))) continue;
+            JSONObject node = edge.optJSONObject("node");
+            if (node == null) continue;
+            String fmt = node.optString("format", "");
+            if ("TV".equalsIgnoreCase(fmt) || "TV_SHORT".equalsIgnoreCase(fmt)) {
+                int id = node.optInt("id", 0);
+                if (id > 0) return id;
+            }
+        }
+        return 0;
     }
 
     private static String cleanAnimeTitle(String title) {

@@ -1385,7 +1385,7 @@ public class SmartLexicon {
             boolean isM = directMonologue[i];
 
             String newTxt = txt;
-            if (!isF || (isR || isM)) {
+            if (!isF || isM) {
                 for (Rule r : CASUAL_PRONOUN_RULES) {
                     newTxt = applyRulePreservingCase(r, newTxt);
                 }
@@ -1431,7 +1431,7 @@ public class SmartLexicon {
     private static final Pattern CAP_PHRASE_RE = Pattern.compile(
             "\\b([A-Z][A-Za-z0-9']+(?:\\s+(?:of|the|no|ga|wa|to|[A-Z][A-Za-z0-9']+)){0,3})\\b"
     );
-    private static final Pattern UNMASK_TOKEN_RE = Pattern.compile("(?i)\\bX\\s*Z\\s*(\\d+)\\s*Z\\s*X\\b");
+    private static final Pattern UNMASK_TOKEN_RE = Pattern.compile("(?i)X\\s*Z\\s*(\\d+)\\s*Z\\s*X");
     private static final List<String> STOP_CAP_WORDS = Arrays.asList(
             "The", "This", "That", "These", "Those", "What", "When", "Where", "Why", "How", "Who",
             "Yes", "No", "Wait", "Hey", "Well", "Look", "Come", "Come to", "Stop", "Dont", "Don't", "Can't",

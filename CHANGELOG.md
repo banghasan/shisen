@@ -2,6 +2,12 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.18] - 2026-12-27
+
+### Diperbaiki
+- **Resolusi Season/Sumber Tenjiku-hen Ep 11 & Akurasi Subtitle Engine (`SubtitleManager.java`, `OpenSubtitlesClient.java`, `AnimeToshoClient.java`, `SubtitleMergeEngine.java`, `GtxTranslator.java`, `SmartLexicon.java`, `SubtitleParser.java`, `TitleMatcher.java`):**
+  - Memperbaiki resolusi kecocokan season/arc serta fallback sumber subtitle eksternal untuk episode lanjutan (seperti *Tokyo Revengers: Tenjiku-hen* Ep 11) dan meningkatkan akurasi pencocokan, penggabungan (*smart merge*), serta terjemahan/sanitasi cue pada mesin subtitle Shisen.
+
 ## [1.5.17] - 2026-12-27
 
 ### Diperbaiki

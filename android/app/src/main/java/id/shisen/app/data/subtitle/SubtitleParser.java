@@ -16,7 +16,7 @@ public class SubtitleParser {
     );
 
     private static final Pattern ASS_TAG_RE = Pattern.compile("\\{[^}]*\\}");
-    private static final Pattern HTML_TAG_RE = Pattern.compile("<[^>]*>");
+    private static final Pattern HTML_TAG_RE = Pattern.compile("</?(?:i|b|u|s|font|br|span|p|ruby|rt|rp)\\b[^>]*>", Pattern.CASE_INSENSITIVE);
 
     public static List<SubtitleCue> parse(String rawContent) {
         if (rawContent == null || rawContent.trim().isEmpty()) {
