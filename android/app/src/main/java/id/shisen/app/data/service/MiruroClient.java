@@ -169,6 +169,17 @@ public class MiruroClient {
                     cleanStr(item.optString("image", ""))
             );
             a.banner = cleanStr(item.optString("banner", ""));
+            String fmt = cleanStr(item.optString("format", ""));
+            if (!fmt.isEmpty()) a.format = fmt;
+            String st = cleanStr(item.optString("status", ""));
+            if (!st.isEmpty()) a.status = st;
+            int rawScore = item.optInt("averageScore", 0);
+            if (rawScore > 0) {
+                a.score = rawScore / 10.0;
+            } else {
+                double dScore = item.optDouble("score", 0.0);
+                if (dScore > 0.0) a.score = dScore > 10.0 ? dScore / 10.0 : dScore;
+            }
             results.add(a);
         }
         return results;

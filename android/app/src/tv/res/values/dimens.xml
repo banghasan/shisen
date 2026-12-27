@@ -51,6 +51,6 @@
     <dimen name="tv_overscan_vertical">16dp</dimen>
 
     <!-- TV Safe Area Detail Content Insets (Melindungi tombol & teks dari bezel terpotong) -->
-    <dimen name="tv_detail_padding_horizontal">24dp</dimen>
-    <dimen name="tv_detail_padding_vertical">16dp</dimen>
+    <dimen name="tv_detail_padding_horizontal">36dp</dimen>
+    <dimen name="tv_detail_padding_vertical">24dp</dimen>
 </resources>

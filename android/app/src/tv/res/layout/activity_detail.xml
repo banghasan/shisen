@@ -42,6 +42,8 @@
         <androidx.core.widget.NestedScrollView
             android:layout_width="390dp"
             android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:fillViewport="true"
             android:scrollbars="none"
             android:overScrollMode="never">
@@ -131,7 +133,7 @@
                             android:layout_height="wrap_content"
                             android:text="Judul Anime"
                             android:textColor="@color/text_frost_bright"
-                            android:textSize="18.5sp"
+                            android:textSize="21sp"
                             android:fontFamily="sans-serif-black"
                             android:lineSpacingExtra="2dp"
                             android:maxLines="3"
@@ -145,7 +147,7 @@
                             android:layout_marginTop="4dp"
                             android:text="Romaji • Native Title"
                             android:textColor="@color/anime_iris_violet"
-                            android:textSize="12sp"
+                            android:textSize="13.5sp"
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="2"
                             android:ellipsize="end" />
@@ -325,20 +327,13 @@
                                 android:letterSpacing="0.06" />
                         </LinearLayout>
 
-                        <View
-                            android:id="@+id/view_synopsis_divider"
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginTop="7dp"
-                            android:background="#243859" />
-
                         <TextView
                             android:id="@+id/tv_detail_synopsis"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="8dp"
                             android:textColor="@color/text_frost_subtle"
-                            android:textSize="13sp"
+                            android:textSize="14sp"
                             android:lineSpacingExtra="3.5dp"
                             android:fontFamily="sans-serif"
                             android:maxLines="3"
@@ -349,7 +344,7 @@
                             android:id="@+id/tv_synopsis_toggle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:minHeight="40dp"
+                            android:minHeight="44dp"
                             android:gravity="center_vertical"
                             android:layout_marginTop="8dp"
                             android:background="@drawable/bg_tv_button_focused"
@@ -383,6 +378,8 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:fillViewport="true"
             android:scrollbars="none"
             android:overScrollMode="never"
@@ -424,7 +421,7 @@
                         android:id="@+id/btn_batch_download"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="44dp"
                         android:minWidth="0dp"
                         android:paddingHorizontal="14dp"
                         android:paddingVertical="8dp"
@@ -473,6 +470,8 @@
                     android:id="@+id/scroll_episode_ranges"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:scrollbars="none"
                     android:overScrollMode="never"
                     android:layout_marginBottom="10dp"
@@ -483,6 +482,8 @@
                         android:id="@+id/layout_episode_ranges"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="horizontal"
                         android:focusable="false" />
                 </HorizontalScrollView>
@@ -496,7 +497,6 @@
                     android:clipToPadding="false"
                     android:padding="4dp"
                     android:nestedScrollingEnabled="false"
-                    android:focusable="true"
                     android:nextFocusLeft="@+id/btn_toggle_bookmark"
                     android:descendantFocusability="afterDescendants" />
 
@@ -557,8 +557,8 @@
                         android:clipChildren="false"
                         android:clipToPadding="false"
                         android:nestedScrollingEnabled="false"
-                        android:focusable="true"
-                        android:nextFocusLeft="@+id/btn_toggle_bookmark" />
+                        android:nextFocusLeft="@+id/btn_toggle_bookmark"
+                        android:descendantFocusability="afterDescendants" />
                 </LinearLayout>
 
                 <!-- Section: Related Movies -->
@@ -618,8 +618,8 @@
                         android:clipChildren="false"
                         android:clipToPadding="false"
                         android:nestedScrollingEnabled="false"
-                        android:focusable="true"
-                        android:nextFocusLeft="@+id/btn_toggle_bookmark" />
+                        android:nextFocusLeft="@+id/btn_toggle_bookmark"
+                        android:descendantFocusability="afterDescendants" />
                 </LinearLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>

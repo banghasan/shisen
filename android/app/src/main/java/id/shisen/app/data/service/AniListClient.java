@@ -57,8 +57,8 @@ public class AniListClient {
 
     private static final String MEDIA_FIELDS =
             "id idMal isAdult title { romaji english native } coverImage { extraLarge large medium } " +
-            "bannerImage averageScore status format episodes duration season seasonYear " +
-            "description(asHtml: false) genres studios(isMain: true) { nodes { name } } " +
+            "bannerImage averageScore popularity status format episodes duration season seasonYear " +
+            "description(asHtml: false) synonyms genres studios(isMain: true) { nodes { name } } " +
             "nextAiringEpisode { episode airingAt timeUntilAiring }";
 
     public static class SeasonPair {
@@ -1578,6 +1578,15 @@ public class AniListClient {
 
         int rawScore = m.optInt("averageScore", 0);
         a.score = rawScore > 0 ? (rawScore / 10.0) : 0.0;
+        a.popularity = m.optInt("popularity", 0);
+
+        JSONArray synArr = m.optJSONArray("synonyms");
+        if (synArr != null) {
+            for (int i = 0; i < synArr.length(); i++) {
+                String syn = optSafeString(synArr, i, "");
+                if (!syn.isEmpty()) a.synonyms.add(syn);
+            }
+        }
 
         a.status = optSafeString(m, "status", "");
         a.format = optSafeString(m, "format", "TV");

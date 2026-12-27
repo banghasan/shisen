@@ -64,7 +64,7 @@
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:paddingHorizontal="16dp"
-                android:layout_marginTop="-135dp">
+                android:layout_marginTop="-96dp">
 
                 <!-- Hero Section: Official Character Cover Card + Primary Info -->
                 <LinearLayout
@@ -113,7 +113,7 @@
                             android:layout_height="wrap_content"
                             android:text="Judul Anime"
                             android:textColor="@color/text_frost_bright"
-                            android:textSize="18sp"
+                            android:textSize="20sp"
                             android:fontFamily="sans-serif-black"
                             android:lineSpacingExtra="2dp"
                             android:maxLines="2"
@@ -127,9 +127,9 @@
                             android:layout_marginTop="3dp"
                             android:text="Sousou no Frieren • 葬送のフリーレン"
                             android:textColor="@color/anime_iris_violet"
-                            android:textSize="11.5sp"
+                            android:textSize="12sp"
                             android:fontFamily="sans-serif-medium"
-                            android:maxLines="2"
+                            android:maxLines="1"
                             android:ellipsize="end" />
 
                         <!-- Metadata Row (Pill Chips + Hidden Fallback TextView) -->
@@ -297,21 +297,14 @@
                                 android:letterSpacing="0.06" />
                         </LinearLayout>
 
-                        <View
-                            android:id="@+id/view_synopsis_divider"
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:layout_marginTop="7dp"
-                            android:background="#243859" />
-
                         <TextView
                             android:id="@+id/tv_detail_synopsis"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="8dp"
                             android:textColor="@color/text_frost_subtle"
-                            android:textSize="12.5sp"
-                            android:lineSpacingExtra="3.5dp"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="4dp"
                             android:fontFamily="sans-serif"
                             android:maxLines="3"
                             android:ellipsize="end"
@@ -321,7 +314,7 @@
                             android:id="@+id/tv_synopsis_toggle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:minHeight="40dp"
+                            android:minHeight="44dp"
                             android:gravity="center_vertical"
                             android:layout_marginTop="4dp"
                             android:text="@string/detail_read_more"
@@ -388,7 +381,7 @@
                         android:id="@+id/rv_detail_seasons"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:clipToPadding="false"
                         android:nestedScrollingEnabled="false"
                         android:overScrollMode="never" />
@@ -447,7 +440,7 @@
                         android:id="@+id/rv_detail_movies"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:clipToPadding="false"
                         android:nestedScrollingEnabled="false"
                         android:overScrollMode="never" />
@@ -483,7 +476,7 @@
                         android:id="@+id/btn_batch_download"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="44dp"
                         android:minWidth="0dp"
                         android:layout_marginEnd="8dp"
                         android:paddingHorizontal="12dp"
@@ -548,7 +541,7 @@
                     android:id="@+id/rv_detail_episodes"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="8dp"
                     android:nestedScrollingEnabled="false" />
             </LinearLayout>
         </LinearLayout>

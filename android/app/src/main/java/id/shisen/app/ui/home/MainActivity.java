@@ -481,62 +481,18 @@ public class MainActivity extends AppCompatActivity {
         if (ivHeaderEmblem != null && !isTv) {
             float d = getResources().getDisplayMetrics().density;
             android.view.ViewGroup.LayoutParams lp = ivHeaderEmblem.getLayoutParams();
-            if (isTensura) {
-                if (lp != null) {
-                    int sz = Math.round(28f * d);
-                    if (lp.width != sz) {
-                        lp.width = sz;
-                        lp.height = sz;
-                        ivHeaderEmblem.setLayoutParams(lp);
-                    }
+            if (lp != null) {
+                int sz = Math.round(28f * d);
+                if (lp.width != sz || lp.height != sz) {
+                    lp.width = sz;
+                    lp.height = sz;
+                    ivHeaderEmblem.setLayoutParams(lp);
                 }
-                ivHeaderEmblem.setImageResource(R.drawable.ic_tensura_slime_emblem);
-                ivHeaderEmblem.setImageTintList(null);
-                ivHeaderEmblem.setPadding(0, 0, 0, 0);
-                ivHeaderEmblem.setBackground(null);
-            } else if (isLiquidGlass || isClassic || isAero || isModernSkin) {
-                if (lp != null) {
-                    int sz = Math.round(((isLiquidGlass || isAero) ? 28f : 26f) * d);
-                    if (lp.width != sz) {
-                        lp.width = sz;
-                        lp.height = sz;
-                        ivHeaderEmblem.setLayoutParams(lp);
-                    }
-                }
-                int pad = Math.round(5f * d);
-                ivHeaderEmblem.setImageResource(R.drawable.ic_sword_cross);
-                ivHeaderEmblem.setImageTintList(
-                        android.content.res.ColorStateList.valueOf((isLiquidGlass || isAero) ? 0xFFEAF6FF : accent));
-                ivHeaderEmblem.setPadding(pad, pad, pad, pad);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        ivHeaderEmblem,
-                        (isLiquidGlass || isAero)
-                                ? AnimeThemeManager.createFrostedIconButtonDrawable(this)
-                                : AnimeThemeManager.createSearchCapsuleDrawable(this));
-            } else {
-                if (lp != null) {
-                    int sz = Math.round(24f * d);
-                    if (lp.width != sz) {
-                        lp.width = sz;
-                        lp.height = sz;
-                        ivHeaderEmblem.setLayoutParams(lp);
-                    }
-                }
-                int pad = Math.round(4f * d);
-                ivHeaderEmblem.setImageResource(R.drawable.ic_sword_cross);
-                ivHeaderEmblem.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
-                ivHeaderEmblem.setPadding(pad, pad, pad, pad);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        ivHeaderEmblem,
-                        AnimeThemeManager.createSaoChamferedDrawable(
-                                this,
-                                AnimeThemeManager.getSaoSurfaceColor(),
-                                AnimeThemeManager.withAlpha(accent, 0x99),
-                                Color.TRANSPARENT,
-                                4f,
-                                1f,
-                                true));
             }
+            ivHeaderEmblem.setImageResource(isTensura ? R.drawable.ic_tensura_slime_emblem : R.drawable.ic_shisen_character);
+            ivHeaderEmblem.setImageTintList(null);
+            ivHeaderEmblem.setPadding(0, 0, 0, 0);
+            ivHeaderEmblem.setBackground(null);
         }
         int headerIconTint = (isTensura || isLiquidGlassTheme || isAero) ? 0xFFE8F4FF : accent;
         for (int btnId : new int[]{R.id.btn_downloads_trigger, R.id.btn_surprise_trigger}) {
@@ -1276,7 +1232,7 @@ public class MainActivity extends AppCompatActivity {
                     mainHandler.removeCallbacks(searchDebounceRunnable);
                 }
                 if (suppressSearchWatch) return;
-                if (!q.isEmpty() && q.length() >= 3) {
+                if (!q.isEmpty() && q.length() >= 2) {
                     searchDebounceRunnable = () -> performSearch(q);
                     mainHandler.postDelayed(searchDebounceRunnable, 500);
                 } else if (before > 0 && q.isEmpty()) {
@@ -1292,7 +1248,6 @@ public class MainActivity extends AppCompatActivity {
             HapticHelper.performClick(v);
             if (etSearch != null) etSearch.requestFocus();
             etSearch.setText("");
-            loadCurrentFeed();
         });
 
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
@@ -3151,6 +3106,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void performSearch(String query, int page) {
+        if (searchDebounceRunnable != null) {
+            mainHandler.removeCallbacks(searchDebounceRunnable);
+        }
         final int reqSeq = ++feedLoadSeq;
         if (scrollSettingsView != null) scrollSettingsView.setVisibility(View.GONE);
         if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
@@ -3199,7 +3157,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        final String cacheKey = "feed_search_" + query.toLowerCase(Locale.US).trim() + "_p" + page
+        final String normalizedQ = query.toLowerCase(Locale.US).trim().replaceAll("\\s+", " ");
+        final String cacheKey = "feed_search_" + normalizedQ + "_p" + page
                 + "_safe" + (AppSettings.isSafeMode(this) ? 1 : 0);
         FeedCache.CachePayload cached = FeedCache.getInstance(this).getMemoryImmediate(cacheKey);
         if (cached != null && !cached.items.isEmpty()) {
@@ -3242,6 +3201,8 @@ public class MainActivity extends AppCompatActivity {
     private void searchDualSource(String query, String cacheKey, boolean hasStaleData, int reqSeq) {
         final Object lock = new Object();
         final int[] pending = {3};
+        final boolean[] anilistDone = {false};
+        final boolean[] hasFirstRender = {false};
         @SuppressWarnings("unchecked")
         final List<Anime>[] anilistRaw = new List[1];
         @SuppressWarnings("unchecked")
@@ -3251,36 +3212,59 @@ public class MainActivity extends AppCompatActivity {
         final boolean[] hasNext = {false};
         final Throwable[] anilistErr = new Throwable[1];
 
-        Runnable finish = () -> {
-            List<Anime> merged = mergeAnimeLists(anilistRaw[0], miruroRaw[0], hiRaw[0]);
-            if (merged.isEmpty() && anilistErr[0] != null) {
+        Runnable publishSnapshot = () -> {
+            if (reqSeq != feedLoadSeq) return;
+            List<Anime> al;
+            List<Anime> mi;
+            List<Anime> hi;
+            boolean next;
+            boolean allDone;
+            boolean priorRender;
+            Throwable err;
+            synchronized (lock) {
+                al = anilistRaw[0];
+                mi = miruroRaw[0];
+                hi = hiRaw[0];
+                next = hasNext[0];
+                allDone = (pending[0] == 0);
+                priorRender = hasFirstRender[0];
+                err = anilistErr[0];
+            }
+            List<Anime> merged = mergeAnimeLists(al, mi, hi);
+            rankSearchResults(merged, query);
+            if (allDone && merged.isEmpty() && err != null) {
                 mainHandler.post(() -> {
                     if (reqSeq != feedLoadSeq) return;
                     setLoading(false);
-                    if (!hasStaleData) {
-                        Toast.makeText(MainActivity.this, getString(R.string.error_search_failed) + ": " + anilistErr[0].getMessage(), Toast.LENGTH_SHORT).show();
+                    if (!hasStaleData && !priorRender) {
+                        Toast.makeText(MainActivity.this, getString(R.string.error_search_failed) + ": " + err.getMessage(), Toast.LENGTH_SHORT).show();
                         applyPendingTvFocus(false);
                     }
                 });
                 return;
             }
-            if (cacheKey != null && !merged.isEmpty()) {
-                FeedCache.getInstance(MainActivity.this).put(cacheKey, merged, hasNext[0], merged.size());
+            if (!allDone && merged.isEmpty()) return;
+            synchronized (lock) {
+                hasFirstRender[0] = true;
             }
-            displayResults(reqSeq, merged, getString(R.string.empty_no_data_title), getString(R.string.empty_no_data_desc), 40, hasNext[0], hasStaleData);
+            if (allDone && cacheKey != null && !merged.isEmpty()) {
+                FeedCache.getInstance(MainActivity.this).put(cacheKey, merged, next, merged.size());
+            }
+            displayResults(reqSeq, merged, getString(R.string.empty_no_data_title), getString(R.string.empty_no_data_desc), 40, next, hasStaleData || priorRender);
         };
 
         AniListClient.search(query, 1, 40, new AniListClient.PagedCallback<List<Anime>>() {
             @Override
             public void onSuccess(List<Anime> result, boolean next, int total) {
-                boolean done;
+                boolean shouldPublish;
                 synchronized (lock) {
                     anilistRaw[0] = result;
                     hasNext[0] = next;
+                    anilistDone[0] = true;
                     pending[0]--;
-                    done = (pending[0] == 0);
+                    shouldPublish = (pending[0] == 0) || (result != null && !result.isEmpty());
                 }
-                if (done) finish.run();
+                if (shouldPublish) publishSnapshot.run();
             }
 
             @Override
@@ -3288,23 +3272,24 @@ public class MainActivity extends AppCompatActivity {
                 boolean done;
                 synchronized (lock) {
                     anilistErr[0] = t;
+                    anilistDone[0] = true;
                     pending[0]--;
                     done = (pending[0] == 0);
                 }
-                if (done) finish.run();
+                if (done) publishSnapshot.run();
             }
         });
 
         MiruroClient.searchAnime(query, new MiruroClient.Callback<List<Anime>>() {
             @Override
             public void onSuccess(List<Anime> result) {
-                boolean done;
+                boolean shouldPublish;
                 synchronized (lock) {
                     miruroRaw[0] = result;
                     pending[0]--;
-                    done = (pending[0] == 0);
+                    shouldPublish = (pending[0] == 0) || (anilistDone[0] && result != null && !result.isEmpty());
                 }
-                if (done) finish.run();
+                if (shouldPublish) publishSnapshot.run();
             }
 
             @Override
@@ -3314,20 +3299,20 @@ public class MainActivity extends AppCompatActivity {
                     pending[0]--;
                     done = (pending[0] == 0);
                 }
-                if (done) finish.run();
+                if (done) publishSnapshot.run();
             }
         });
 
         HiAnimeClient.searchAnime(query, new HiAnimeClient.Callback<List<Anime>>() {
             @Override
             public void onSuccess(List<Anime> result) {
-                boolean done;
+                boolean shouldPublish;
                 synchronized (lock) {
                     hiRaw[0] = result;
                     pending[0]--;
-                    done = (pending[0] == 0);
+                    shouldPublish = (pending[0] == 0) || (anilistDone[0] && result != null && !result.isEmpty());
                 }
-                if (done) finish.run();
+                if (shouldPublish) publishSnapshot.run();
             }
 
             @Override
@@ -3337,7 +3322,7 @@ public class MainActivity extends AppCompatActivity {
                     pending[0]--;
                     done = (pending[0] == 0);
                 }
-                if (done) finish.run();
+                if (done) publishSnapshot.run();
             }
         });
     }
@@ -3445,27 +3430,100 @@ public class MainActivity extends AppCompatActivity {
             for (Anime a : list) {
                 if (a == null) continue;
                 int alId = a.anilistId > 0 ? a.anilistId : a.id;
-                String k = normalizeAnimeKey(a);
+                String kRomaji = normalizeKey(a.romajiTitle);
+                String kTitle = normalizeKey(a.title);
+                String kSlug = (kRomaji.isEmpty() && kTitle.isEmpty()) ? normalizeKey(a.slug) : "";
+
                 Anime existing = alId > 0 ? byAnilistId.get(alId) : null;
-                if (existing == null && !k.isEmpty()) {
-                    existing = byKey.get(k);
-                }
+                if (existing == null && !kRomaji.isEmpty()) existing = byKey.get(kRomaji);
+                if (existing == null && !kTitle.isEmpty()) existing = byKey.get(kTitle);
+                if (existing == null && !kSlug.isEmpty()) existing = byKey.get(kSlug);
+
                 if (existing != null) {
                     existing.mergeMetadataFrom(a);
+                    if (alId > 0 && !byAnilistId.containsKey(alId)) byAnilistId.put(alId, existing);
+                    if (!kRomaji.isEmpty() && !byKey.containsKey(kRomaji)) byKey.put(kRomaji, existing);
+                    if (!kTitle.isEmpty() && !byKey.containsKey(kTitle)) byKey.put(kTitle, existing);
                     continue;
                 }
                 merged.add(a);
                 if (alId > 0) byAnilistId.put(alId, a);
-                if (!k.isEmpty()) byKey.put(k, a);
+                if (!kRomaji.isEmpty()) byKey.put(kRomaji, a);
+                if (!kTitle.isEmpty()) byKey.put(kTitle, a);
+                if (!kSlug.isEmpty()) byKey.put(kSlug, a);
             }
         }
         return merged;
     }
 
-    private String normalizeAnimeKey(Anime a) {
-        String raw = a.getDisplayTitle("");
-        if (raw.isEmpty() && a.slug != null) raw = a.slug;
+    private static String normalizeKey(String raw) {
+        if (raw == null) return "";
         return raw.toLowerCase(Locale.US).replaceAll("[^a-z0-9]", "");
+    }
+
+    private static void rankSearchResults(List<Anime> list, String query) {
+        if (list == null || list.size() <= 1 || query == null) return;
+        final String nq = normalizeKey(query);
+        final String[] rawTokens = query.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", " ").trim().split("\\s+");
+        final List<String> tokens = new ArrayList<>(rawTokens.length);
+        for (String t : rawTokens) {
+            if (!t.isEmpty()) tokens.add(t);
+        }
+
+        final Map<Anime, Integer> scores = new java.util.IdentityHashMap<>(list.size());
+        for (Anime a : list) {
+            scores.put(a, computeSearchScore(a, nq, tokens));
+        }
+        java.util.Collections.sort(list, (a, b) -> Integer.compare(
+                scores.getOrDefault(b, 0),
+                scores.getOrDefault(a, 0)));
+    }
+
+    private static int computeSearchScore(Anime a, String nq, List<String> tokens) {
+        int matchScore = 0;
+        if (!nq.isEmpty()) {
+            matchScore = Math.max(matchScore, scoreTitleCandidate(a.romajiTitle, nq, tokens));
+            matchScore = Math.max(matchScore, scoreTitleCandidate(a.title, nq, tokens));
+            if (a.synonyms != null) {
+                for (String syn : a.synonyms) {
+                    matchScore = Math.max(matchScore, scoreTitleCandidate(syn, nq, tokens));
+                }
+            }
+        }
+
+        String fmt = a.format != null ? a.format.toUpperCase(Locale.US) : "";
+        int formatWeight;
+        if ("TV".equals(fmt) || "MOVIE".equals(fmt)) formatWeight = 1200;
+        else if ("ONA".equals(fmt)) formatWeight = 1000;
+        else if ("TV_SHORT".equals(fmt)) formatWeight = 600;
+        else if ("OVA".equals(fmt)) formatWeight = 400;
+        else if ("SPECIAL".equals(fmt)) formatWeight = 100;
+        else if ("MUSIC".equals(fmt)) formatWeight = -4000;
+        else formatWeight = 200;
+
+        int alBonus = (a.anilistId > 0 || a.id > 0) ? 200 : 0;
+        int popBonus = Math.min(Math.max(a.popularity, 0), 500000) / 1000;
+        int ratingBonus = (int) Math.round(Math.max(a.score, 0.0) * 20.0);
+        return matchScore + formatWeight + alBonus + popBonus + ratingBonus;
+    }
+
+    private static int scoreTitleCandidate(String candidate, String nq, List<String> tokens) {
+        if (candidate == null || candidate.isEmpty()) return 0;
+        String nt = normalizeKey(candidate);
+        if (nt.isEmpty()) return 0;
+        if (nt.equals(nq)) return 10000;
+        if (nt.startsWith(nq)) return 6000;
+        if (!tokens.isEmpty()) {
+            String spaced = " " + candidate.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", " ").trim() + " ";
+            int matched = 0;
+            for (String tok : tokens) {
+                if (spaced.contains(" " + tok + " ") || nt.contains(tok)) matched++;
+            }
+            if (matched == tokens.size()) return 3500;
+            if (nt.contains(nq)) return 2500;
+            if (matched > 0) return 1000 + (matched * 400 / tokens.size());
+        }
+        return nt.contains(nq) ? 1500 : 0;
     }
 
     private AniListClient.PagedCallback<List<Anime>> createPagedCallback(

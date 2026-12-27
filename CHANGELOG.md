@@ -2,6 +2,16 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.14] - 2026-12-27
+
+### Diperbarui & Diperbaiki
+- **Ikon Maskot Header Tanpa Latar (`ic_shisen_character.png`, `MainActivity.java`, `activity_main.xml`, `mobile/res/layout-land/activity_main.xml`):**
+  - Mengganti ikon maskot header menjadi aset transparan tanpa latar belakang agar menyatu bersih dengan tema layar utama Mobile dan TV.
+- **Pencarian Progresif Berbasis Peringkat Relevansi (`Anime.java`, `AniListClient.java`, `HiAnimeClient.java`, `MiruroClient.java`, `OtakudesuScraper.java`, `MainActivity.java`):**
+  - Mengoptimalkan alur pencarian progresif multi-sumber dengan pemeringkatan relevansi yang lebih akurat terhadap kata kunci pengguna.
+- **Tata Ulang Halaman Detail Minimalis & Proporsional (`DetailActivity.java`, `layout/activity_detail.xml`, `layout-land/activity_detail.xml`, `tv/res/layout/activity_detail.xml`, `values-land/dimens.xml`, `tv/res/values/dimens.xml`):**
+  - Menyederhanakan dan menata ulang hierarki visual halaman Detail Mobile (portrait/lanskap) dan Android TV agar lebih ringkas, proporsional, dan nyaman dibaca.
+
 ## [1.5.13] - 2026-12-27
 
 ### Diperbaiki

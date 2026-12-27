@@ -567,7 +567,6 @@ public class DetailActivity extends AppCompatActivity {
         }
         int dividerColor = AnimeThemeManager.withAlpha(border, 0x80);
         int[] dividerIds = {
-                R.id.view_synopsis_divider,
                 R.id.view_related_seasons_divider,
                 R.id.view_related_movies_divider,
                 R.id.view_episode_divider
@@ -631,8 +630,10 @@ public class DetailActivity extends AppCompatActivity {
             if (backdropContainer != null && !isLand) {
                 ViewGroup.LayoutParams lp = backdropContainer.getLayoutParams();
                 if (lp != null) {
-                    // Cover memenuhi separuh tinggi viewport agar tampil lega dengan gradasi halus ke bawah
-                    lp.height = Math.max((int) (360 * density), getResources().getDisplayMetrics().heightPixels / 2);
+                    int minH = Math.round(260 * density);
+                    int maxH = Math.round(340 * density);
+                    int targetH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
+                    lp.height = Math.max(minH, Math.min(maxH, targetH));
                     backdropContainer.setLayoutParams(lp);
                 }
             }
@@ -920,8 +921,7 @@ public class DetailActivity extends AppCompatActivity {
         if (chipGroupGenres != null) {
             chipGroupGenres.removeAllViews();
             if (anime.genres != null && !anime.genres.isEmpty()) {
-                int maxGenres = compact ? 4 : 5;
-                int count = Math.min(maxGenres, anime.genres.size());
+                int count = Math.min(4, anime.genres.size());
                 int genreFill = AnimeThemeManager.withAlpha(surface, 0xB8);
                 int genreStroke = AnimeThemeManager.withAlpha(border, 0x88);
                 int genreText = AnimeThemeManager.isLiquidGlassTheme(this) ? 0xFFDCEEFB : subtleText;
@@ -945,7 +945,9 @@ public class DetailActivity extends AppCompatActivity {
         TextView pill = new TextView(this);
         pill.setText(text);
         pill.setTextColor(textColor);
-        pill.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, compact ? 10.5f : 11.5f);
+        boolean isTv = id.shisen.app.ui.player.PlayerKeys.isTv();
+        float textSp = isTv ? 12.5f : (compact ? 10.5f : 11.5f);
+        pill.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, textSp);
         pill.setTypeface(null, bold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         pill.setMaxLines(1);
         pill.setSingleLine(true);
@@ -1337,6 +1339,9 @@ public class DetailActivity extends AppCompatActivity {
                         if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
                             if (btnBatchDownload != null && btnBatchDownload.getVisibility() == View.VISIBLE
                                     && btnBatchDownload.requestFocus()) {
+                                return true;
+                            }
+                            if (btnPlayPrimary != null && btnPlayPrimary.requestFocus()) {
                                 return true;
                             }
                         } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT && rangeIdx == 0) {

@@ -122,7 +122,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_frost_bright"
-                            android:textSize="15.5sp"
+                            android:textSize="17sp"
                             android:fontFamily="sans-serif-black"
                             android:maxLines="3"
                             android:ellipsize="end"
@@ -134,7 +134,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="3dp"
                             android:textColor="@color/text_frost_dim"
-                            android:textSize="11sp"
+                            android:textSize="12sp"
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="2"
                             android:ellipsize="end" />
@@ -267,7 +267,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    app:cardCornerRadius="10dp"
+                    app:cardCornerRadius="12dp"
                     app:cardElevation="0dp"
                     app:cardBackgroundColor="@color/frost_surface"
                     app:strokeColor="@color/frost_border"
@@ -277,7 +277,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="10dp">
+                        android:padding="12dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -307,12 +307,12 @@
                             android:id="@+id/tv_detail_synopsis"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="8dp"
                             android:textColor="@color/text_frost_subtle"
-                            android:textSize="11.5sp"
+                            android:textSize="12.5sp"
                             android:lineSpacingExtra="2.5dp"
                             android:fontFamily="sans-serif"
-                            android:maxLines="3"
+                            android:maxLines="2"
                             android:ellipsize="end"
                             android:text="@string/detail_loading_synopsis" />
 
@@ -320,7 +320,7 @@
                             android:id="@+id/tv_synopsis_toggle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:minHeight="38dp"
+                            android:minHeight="44dp"
                             android:gravity="center_vertical"
                             android:layout_marginTop="4dp"
                             android:text="@string/detail_read_more"
@@ -390,7 +390,7 @@
                         android:id="@+id/btn_batch_download"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="40dp"
+                        android:minHeight="44dp"
                         android:minWidth="0dp"
                         android:layout_marginEnd="8dp"
                         android:paddingHorizontal="12dp"

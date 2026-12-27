@@ -84,7 +84,7 @@ public class OtakudesuScraper {
         }
         HttpClientProvider.execute(() -> {
             try {
-                String cleanQ = query.replaceAll("[^\\p{L}\\p{N}\\s-]", "").trim();
+                String cleanQ = query.replaceAll("[^\\p{L}\\p{N}\\s-]", " ").replaceAll("\\s+", " ").trim();
                 if (cleanQ.isEmpty()) {
                     cleanQ = query.trim();
                 }
