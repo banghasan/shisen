@@ -214,11 +214,7 @@ public class SubtitleManager {
 
     public void loadFromTracks(List<SubtitleTrack> tracks, String title, int episode, boolean forceRefresh) {
         if (tracks == null || tracks.isEmpty()) {
-            if (isExternalFallbackEnabled()) {
-                loadExternalSoftSubToIndonesian(title, episode, forceRefresh);
-                return;
-            }
-            if (listener != null) listener.onSubtitleLoading("Tidak ada subtitle bawaan");
+            loadExternalSoftSubToIndonesian(title, episode, forceRefresh);
             return;
         }
 
@@ -263,11 +259,7 @@ public class SubtitleManager {
     private void loadFromEnglishSource(List<SubtitleTrack> tracks, String title, int episode, boolean forceRefresh) {
         final SubtitleTrack sourceTrack = SubtitleTrack.findFallbackSourceTrack(tracks);
         if (sourceTrack == null) {
-            if (isExternalFallbackEnabled()) {
-                loadExternalSoftSubToIndonesian(title, episode, forceRefresh);
-                return;
-            }
-            if (listener != null) listener.onSubtitleLoading("Tidak ada subtitle bawaan");
+            loadExternalSoftSubToIndonesian(title, episode, forceRefresh);
             return;
         }
         final String sourceLang = (sourceTrack.lang != null && !sourceTrack.lang.isEmpty())
@@ -412,6 +404,8 @@ public class SubtitleManager {
                 if (loadId != currentLoadId) return;
                 if (!results.isEmpty()) {
                     tryOpenSubtitlesCandidate(results, 0, enCues, title, episode, sourceUrl, sourceLang, loadId, forceRefresh);
+                } else if (enCues.isEmpty()) {
+                    resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
                 } else {
                     runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
                 }
@@ -419,7 +413,11 @@ public class SubtitleManager {
 
             @Override
             public void onError(String error) {
-                runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
+                if (enCues.isEmpty()) {
+                    resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
+                } else {
+                    runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
+                }
             }
         });
     }
@@ -430,7 +428,11 @@ public class SubtitleManager {
         if (loadId != currentLoadId) return;
         int limit = Math.min(results.size(), 3);
         if (idx >= limit) {
-            runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
+            if (enCues.isEmpty()) {
+                resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
+            } else {
+                runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
+            }
             return;
         }
         OpenSubtitlesClient.downloadAndParseAsync(results.get(idx).downloadUrl, new OpenSubtitlesClient.DownloadCallback() {

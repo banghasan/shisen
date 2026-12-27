@@ -2,6 +2,14 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.17] - 2026-12-27
+
+### Diperbaiki
+- **HUD ExoPlayer Portrait Mode (`PlayerActivity.java`):**
+  - Mengganti `bottomMargin` `56dp` pada `exo_center_controls` menjadi `translationY = -28dp` pada portrait non-TV agar tidak memicu `useMinimalMode()` Media3 yang menyembunyikan HUD di layar 16:9 portrait.
+- **Subtitle Arc Sequel / Tokyo Revengers Tenjiku-hen Ep 8 (`SubtitleManager.java`, `AnimeToshoClient.java`, `OpenSubtitlesClient.java`, `SubtitleParser.java`):**
+  - Mengaktifkan fallback `loadExternalSoftSubToIndonesian` & `resolveOnlineSourceThenGtx` saat track/enCues kosong untuk semua seri, mengizinkan kecocokan rilis `S02+`/`S03+` dengan arc spesifik (serta tag `multi-subs`), menambah fallback pencarian IMDb Cinemeta base title sebelum `:` / ` - `, dan memindai seluruh baris untuk deteksi format ASS/SSA.
+
 ## [1.5.16] - 2026-12-27
 
 ### Diperbarui

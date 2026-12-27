@@ -156,9 +156,24 @@ public class OpenSubtitlesClient {
     }
 
     private static String resolveImdbId(OkHttpClient client, String cleanTitle, boolean isMovie) {
+        String imdb = queryCinemetaImdbId(client, cleanTitle, isMovie);
+        if (!imdb.isEmpty()) return imdb;
+        // Fallback base title sebelum ':' atau ' - ' untuk arc sequel (mis. "Tokyo Revengers: Tenjiku-hen")
+        int sep = cleanTitle.indexOf(':');
+        if (sep < 0) sep = cleanTitle.indexOf(" - ");
+        if (sep > 2) {
+            String baseTitle = cleanTitle.substring(0, sep).trim();
+            if (!baseTitle.isEmpty()) {
+                return queryCinemetaImdbId(client, baseTitle, isMovie);
+            }
+        }
+        return "";
+    }
+
+    private static String queryCinemetaImdbId(OkHttpClient client, String queryTitle, boolean isMovie) {
         String catalogType = isMovie ? "movie" : "series";
         try {
-            String cinemetaUrl = "https://v3-cinemeta.strem.io/catalog/" + catalogType + "/top/search=" + URLEncoder.encode(cleanTitle, "UTF-8") + ".json";
+            String cinemetaUrl = "https://v3-cinemeta.strem.io/catalog/" + catalogType + "/top/search=" + URLEncoder.encode(queryTitle, "UTF-8") + ".json";
             Request req = new Request.Builder().url(cinemetaUrl).build();
             try (Response resp = client.newCall(req).execute()) {
                 if (resp.isSuccessful() && resp.body() != null) {
@@ -170,7 +185,7 @@ public class OpenSubtitlesClient {
                             String imdb = m.optString("imdb_id", m.optString("id", ""));
                             String name = m.optString("name", "");
                             if (imdb.startsWith("tt")) {
-                                if (name.isEmpty() || TitleMatcher.isTitleMatch(cleanTitle, name)) {
+                                if (name.isEmpty() || TitleMatcher.isTitleMatch(queryTitle, name)) {
                                     return imdb;
                                 }
                             }

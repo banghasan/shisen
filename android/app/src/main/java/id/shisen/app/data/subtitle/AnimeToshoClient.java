@@ -210,7 +210,13 @@ public class AnimeToshoClient {
                 return false;
             }
             if (season == 1 && torrentSeason > 1) {
-                return false;
+                // Izinkan rilis S02+/S03+ bila judul memiliki arc spesifik (mis. "Tenjiku-hen") yang cocok
+                int sep = cleanTitle.indexOf(':');
+                String arcPart = sep >= 0 ? cleanTitle.substring(sep + 1).trim() : "";
+                Set<String> arcTokens = arcPart.isEmpty() ? java.util.Collections.emptySet() : TitleMatcher.cleanTitleTokens(arcPart);
+                if (arcTokens.isEmpty() || !hasTokenOverlap(arcTokens, TitleMatcher.cleanTitleTokens(torrentTitle))) {
+                    return false;
+                }
             }
         }
 
@@ -348,7 +354,9 @@ public class AnimeToshoClient {
                 || titleLow.contains("[ind]")
                 || titleLow.contains("bahasa")
                 || titleLow.contains("multi-sub")
-                || titleLow.contains("multisub");
+                || titleLow.contains("multi-subs")
+                || titleLow.contains("multisub")
+                || titleLow.contains("multisubs");
     }
 
     private static String cleanAnimeTitle(String title) {

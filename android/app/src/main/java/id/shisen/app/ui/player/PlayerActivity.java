@@ -963,12 +963,18 @@ public class PlayerActivity extends AppCompatActivity {
     private void updateControllerResponsiveLayout(boolean isLandscape, boolean controllerVisible) {
         if (playerView != null) {
             View centerControls = playerView.findViewById(androidx.media3.ui.R.id.exo_center_controls);
-            if (centerControls != null && centerControls.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) centerControls.getLayoutParams();
-                int targetBottom = (isLandscape || PlayerKeys.isTv()) ? 0 : (int) dpToPx(56);
-                if (clp.bottomMargin != targetBottom) {
-                    clp.bottomMargin = targetBottom;
-                    centerControls.setLayoutParams(clp);
+            if (centerControls != null) {
+                if (centerControls.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) centerControls.getLayoutParams();
+                    if (clp.bottomMargin != 0) {
+                        clp.bottomMargin = 0;
+                        centerControls.setLayoutParams(clp);
+                    }
+                }
+                // Geser visual ke atas di Portrait via translationY agar tidak memicu useMinimalMode() Media3
+                float targetTransY = (isLandscape || PlayerKeys.isTv()) ? 0f : -dpToPx(28);
+                if (Float.compare(centerControls.getTranslationY(), targetTransY) != 0) {
+                    centerControls.setTranslationY(targetTransY);
                 }
             }
             int playSize = (int) dpToPx(isLandscape ? 58 : 48);
