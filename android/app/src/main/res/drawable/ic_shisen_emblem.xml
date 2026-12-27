@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Outer geometric gaze / eye contour -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2.5,12 C5.5,6.8 8.8,5.2 12,5.2 C15.2,5.2 18.5,6.8 21.5,12 C18.5,17.2 15.2,18.8 12,18.8 C8.8,18.8 5.5,17.2 2.5,12 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Subtle inner iris aperture ring -->
+    <path
+        android:fillColor="#1FFFFFFF"
+        android:pathData="M12,7.8 A4.2,4.2 0 1,0 12,16.2 A4.2,4.2 0 1,0 12,7.8 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6" />
+
+    <!-- Sharp diamond pupil -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9.9 L14.1,12 L12,14.1 L9.9,12 Z" />
+
+    <!-- Twin horizontal line-of-sight ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M5.2,12 L6.5,12 M17.5,12 L18.8,12"
+        android:strokeColor="#B3FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.4" />
+</vector>

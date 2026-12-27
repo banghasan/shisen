@@ -141,25 +141,18 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Metadata Chips Full-Width (Bebas sempit) -->
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipgroup_detail_meta"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    app:chipSpacingHorizontal="5dp"
-                    app:chipSpacingVertical="8dp" />
-
+                <!-- Clean Typographic Metadata -->
                 <TextView
                     android:id="@+id/tv_detail_meta"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="10dp"
                     android:textColor="@color/accent_glacial"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
+                    android:textSize="12sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:visibility="visible" />
 
                 <TextView
                     android:id="@+id/tv_detail_schedule"
@@ -177,11 +170,11 @@
                     android:id="@+id/chipgroup_detail_genres"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:clipChildren="false"
                     android:clipToPadding="false"
-                    app:chipSpacingHorizontal="5dp"
-                    app:chipSpacingVertical="8dp" />
+                    app:chipSpacingHorizontal="8dp"
+                    app:chipSpacingVertical="6dp" />
 
                 <TextView
                     android:id="@+id/tv_detail_genres"
@@ -456,6 +449,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:clipToPadding="false"
                     android:nestedScrollingEnabled="false" />
 
                 <!-- Section: Related Seasons -->

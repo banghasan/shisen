@@ -489,10 +489,17 @@ public class MainActivity extends AppCompatActivity {
                     ivHeaderEmblem.setLayoutParams(lp);
                 }
             }
-            ivHeaderEmblem.setImageResource(isTensura ? R.drawable.ic_tensura_slime_emblem : R.drawable.ic_shisen_character);
-            ivHeaderEmblem.setImageTintList(null);
+            ivHeaderEmblem.setImageResource(isTensura ? R.drawable.ic_tensura_slime_emblem : R.drawable.ic_shisen_emblem);
+            ivHeaderEmblem.setImageTintList(isTensura ? null : android.content.res.ColorStateList.valueOf(accent));
             ivHeaderEmblem.setPadding(0, 0, 0, 0);
             ivHeaderEmblem.setBackground(null);
+        }
+        ImageView ivAppLogoIcon = findViewById(R.id.iv_app_logo_icon);
+        if (ivAppLogoIcon != null) {
+            ivAppLogoIcon.setImageResource(R.drawable.ic_shisen_emblem);
+            ivAppLogoIcon.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
+            ivAppLogoIcon.setPadding(0, 0, 0, 0);
+            ivAppLogoIcon.setBackground(null);
         }
         int headerIconTint = (isTensura || isLiquidGlassTheme || isAero) ? 0xFFE8F4FF : accent;
         for (int btnId : new int[]{R.id.btn_downloads_trigger, R.id.btn_surprise_trigger}) {

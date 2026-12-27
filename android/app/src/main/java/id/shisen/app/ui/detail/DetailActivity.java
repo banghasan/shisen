@@ -174,7 +174,6 @@ public class DetailActivity extends AppCompatActivity {
                     this,
                     tvTitle,
                     tvRomaji,
-                    chipGroupMeta,
                     tvMeta,
                     chipGroupGenres,
                     tvGenres,
@@ -281,7 +280,7 @@ public class DetailActivity extends AppCompatActivity {
         tvMeta = findViewById(R.id.tv_detail_meta);
         tvSchedule = findViewById(R.id.tv_detail_schedule);
         tvGenres = findViewById(R.id.tv_detail_genres);
-        chipGroupMeta = findViewById(R.id.chipgroup_detail_meta);
+        chipGroupMeta = null;
         chipGroupGenres = findViewById(R.id.chipgroup_detail_genres);
         tvSynopsis = findViewById(R.id.tv_detail_synopsis);
         tvSynopsisToggle = findViewById(R.id.tv_synopsis_toggle);
@@ -630,9 +629,9 @@ public class DetailActivity extends AppCompatActivity {
             if (backdropContainer != null && !isLand) {
                 ViewGroup.LayoutParams lp = backdropContainer.getLayoutParams();
                 if (lp != null) {
-                    int minH = Math.round(260 * density);
-                    int maxH = Math.round(340 * density);
-                    int targetH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.36f);
+                    int minH = Math.round(200 * density);
+                    int maxH = Math.round(250 * density);
+                    int targetH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.28f);
                     lp.height = Math.max(minH, Math.min(maxH, targetH));
                     backdropContainer.setLayoutParams(lp);
                 }
@@ -682,22 +681,17 @@ public class DetailActivity extends AppCompatActivity {
     }
 
     private void bindAnimeData() {
-        boolean isLand = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                || id.shisen.app.ui.player.PlayerKeys.isTv();
         // 1. Character Cover Poster: Prioritas mutlak poster resmi yang memfokuskan visual pada karakter anime terkait
         String characterCoverUrl = (anime.poster != null && !anime.poster.isEmpty() && !"null".equalsIgnoreCase(anime.poster))
                 ? anime.poster : anime.banner;
-        if (!isLand) {
-            // Portrait: tampilkan cover utama mengisi separuh atas layar dengan ketajaman penuh
-            ImageLoader.load(characterCoverUrl, ivBackdrop, 900, 1350);
-        } else {
-            if (ivPoster != null) {
-                ImageLoader.load(characterCoverUrl, ivPoster);
-            }
+        if (ivPoster != null && characterCoverUrl != null) {
+            ImageLoader.load(characterCoverUrl, ivPoster);
+        }
 
-            // 2. Ambient Backdrop: Gunakan banner lanskap bila ada, atau fallback ke poster karakter dengan efek ambient
-            String backdropUrl = (anime.banner != null && !anime.banner.isEmpty() && !"null".equalsIgnoreCase(anime.banner))
-                    ? anime.banner : characterCoverUrl;
+        // 2. Ambient Backdrop: Gunakan banner lanskap bila ada, atau fallback ke poster karakter dengan efek ambient
+        String backdropUrl = (anime.banner != null && !anime.banner.isEmpty() && !"null".equalsIgnoreCase(anime.banner))
+                ? anime.banner : characterCoverUrl;
+        if (ivBackdrop != null && backdropUrl != null) {
             ImageLoader.load(backdropUrl, ivBackdrop);
         }
 
@@ -758,10 +752,15 @@ public class DetailActivity extends AppCompatActivity {
         }
 
         if (anime.score > 0) {
-            meta.append(String.format(Locale.US, " · %.1f ★", anime.score));
+            meta.append(String.format(Locale.US, " · ★ %.1f", anime.score));
         }
 
-        tvMeta.setText(meta.toString());
+        if (tvMeta != null) {
+            tvMeta.setText(meta.toString());
+            if (chipGroupMeta == null) {
+                tvMeta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
+            }
+        }
 
         if (tvSchedule != null) {
             if (anime.airingAt > 0L) {

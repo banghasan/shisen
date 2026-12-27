@@ -2,6 +2,14 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.15] - 2026-12-27
+
+### Diperbarui
+- **Ikon Vektor Header Adaptif Tema (`ic_shisen_emblem.xml`, `MainActivity.java`, `activity_main.xml`, `mobile/res/layout-land/activity_main.xml`, `tv/res/layout/activity_main.xml`):**
+  - Mengganti ikon raster header (`ic_shisen_character.png`) dengan ikon vektor `ic_shisen_emblem` yang adaptif mengikuti tema aplikasi di Mobile dan Android TV.
+- **Rombak Total Tata Letak Editorial Detail Anime (`DetailActivity.java`, `layout/activity_detail.xml`, `layout-land/activity_detail.xml`, `tv/res/layout/activity_detail.xml`, `values-land/dimens.xml`, `values/ids.xml`):**
+  - Merombak total tata letak halaman Detail Anime bergaya editorial yang lebih bersih, terstruktur, dan responsif untuk layar Mobile (portrait/lanskap) maupun Android TV.
+
 ## [1.5.14] - 2026-12-27
 
 ### Diperbarui & Diperbaiki
