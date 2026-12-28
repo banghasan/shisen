@@ -37,7 +37,7 @@ public class AniChanClient {
     private static String activeO = "dkWA0qORFIXf7TVJbKyaUxMz3ge7v5Wgs180s/y7EqQ=";
     private static String activeB = "NpQaEnrwsH10xmWCRnJwicm1KZUXASk4vQMAjUpuWNY=";
 
-    private static String cachedTokenN = "";
+    private static volatile String cachedTokenN = "";
     private static final Map<String, String> cachedCookies = new HashMap<>();
     private static long tokenExpiresEpoch = 0;
 
@@ -146,6 +146,13 @@ public class AniChanClient {
                                 String jsonStr = resp.body().string();
                                 JSONObject raw = new JSONObject(jsonStr);
                                 JSONObject data = decryptPayload(raw, cachedTokenN);
+                                if (data == null) {
+                                    if (attempt == 0) {
+                                        refreshSession();
+                                        continue;
+                                    }
+                                    break;
+                                }
                                 JSONArray srvArr = data.optJSONArray("servers");
                                 if (srvArr != null && srvArr.length() > 0) {
                                     for (int i = 0; i < srvArr.length(); i++) {
@@ -199,8 +206,16 @@ public class AniChanClient {
                         String serverName = srv.optString("name", "AniChan HLS");
                         StreamSource source = new StreamSource(directUrl, "HD", "AniChan (" + serverName + ")", true);
                         source.provider = "AniChan";
+                        String origin = "https://megaplay.buzz";
+                        try {
+                            android.net.Uri refUri = android.net.Uri.parse(referer);
+                            if (refUri.getScheme() != null && refUri.getHost() != null) {
+                                origin = refUri.getScheme() + "://" + refUri.getHost()
+                                        + (refUri.getPort() != -1 ? ":" + refUri.getPort() : "");
+                            }
+                        } catch (Exception ignored) {}
                         source.headers.put("Referer", referer);
-                        source.headers.put("Origin", "https://megaplay.buzz");
+                        source.headers.put("Origin", origin);
 
                         JSONArray subs = srv.optJSONArray("subtitles");
                         if (subs != null) {
@@ -307,7 +322,7 @@ public class AniChanClient {
             byte[] plainBytes = cipher.doFinal(cipherText);
             return new JSONObject(new String(plainBytes, StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return raw;
+            return null;
         }
     }
 }

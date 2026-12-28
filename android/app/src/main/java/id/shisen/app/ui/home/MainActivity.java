@@ -489,8 +489,8 @@ public class MainActivity extends AppCompatActivity {
                     ivHeaderEmblem.setLayoutParams(lp);
                 }
             }
-            ivHeaderEmblem.setImageResource(isTensura ? R.drawable.ic_tensura_slime_emblem : R.drawable.ic_shisen_emblem);
-            ivHeaderEmblem.setImageTintList(isTensura ? null : android.content.res.ColorStateList.valueOf(accent));
+            ivHeaderEmblem.setImageResource(R.drawable.ic_shisen_emblem);
+            ivHeaderEmblem.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
             ivHeaderEmblem.setPadding(0, 0, 0, 0);
             ivHeaderEmblem.setBackground(null);
         }
@@ -976,7 +976,7 @@ public class MainActivity extends AppCompatActivity {
                 scrollSettingsView.setPadding(
                         scrollSettingsView.getPaddingLeft(),
                         scrollSettingsView.getPaddingTop(),
-                        scrollSettingsView.getPaddingRight(),
+                        hasSidebar ? rightInset : 0,
                         settingsBottom);
             }
 

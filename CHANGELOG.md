@@ -2,6 +2,16 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.19] - 2026-12-28
+
+### Diperbaiki & Diperbarui
+- **Filter Tanggal Katalog AniList, Hardening Layanan & Subtitle (`AniListClient.java`, `AniChanClient.java`, `AniSkipClient.java`, `HiAnimeClient.java`, `StreamResolver.java`, `ZokoAnimeParser.java`, `SubtitleManager.java`, `GtxTranslator.java`):**
+  - Memperbaiki batas inklusif `startDate_greater`/`startDate_lesser` pada `buildCatalogFilters`, menjaga `AtomicInteger currentLoadId` dan pengecekan gap terjemahan di `SubtitleManager`, serta pemakaian `activeEndpoints()` pada deteksi bahasa `GtxTranslator`.
+- **Pembaruan UI, Pemutar, In-App Update & Ikon Adaptif (`MainActivity.java`, `PlayerActivity.java`, `SystemUiHelper.java`, `AppUpdateManager.java`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`):**
+  - Penyempurnaan kontrol pemutar dan tata letak system UI, pembaruan manajemen rilis `AppUpdateManager`, serta migrasi ikon peluncur adaptif ke vektor.
+- **Sinkronisasi Unit Test (`AniListSafeModeTest.java`, `GtxTranslatorTest.java`, `AppUpdateManagerTest.java`):**
+  - Menyelaraskan ekspektasi filter tanggal katalog dan pengujian retry sub-chunk `GtxTranslator` serta memastikan seluruh unit test Mobile dan TV lulus.
+
 ## [1.5.18] - 2026-12-27
 
 ### Diperbaiki

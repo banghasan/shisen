@@ -452,6 +452,16 @@ public class PlayerActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             currentIndex = savedInstanceState.getInt("saved_index", currentIndex);
             String savedSlug = savedInstanceState.getString("saved_slug", null);
+            if (anime == null && savedSlug != null && !savedSlug.isEmpty()) {
+                Anime restored = new Anime();
+                restored.slug = savedSlug;
+                restored.anilistId = savedInstanceState.getInt("saved_anilist_id", 0);
+                restored.title = savedInstanceState.getString("saved_title", "");
+                restored.romajiTitle = savedInstanceState.getString("saved_romaji_title", "");
+                restored.poster = savedInstanceState.getString("saved_poster", "");
+                restored.format = savedInstanceState.getString("saved_format", "TV");
+                anime = restored;
+            }
             if ((anime == null || episodeList.isEmpty()) && savedSlug != null) {
                 List<Episode> cachedEps = id.shisen.app.data.cache.FeedCache.getInstance(this).getCachedEpisodes(savedSlug);
                 if (cachedEps != null && !cachedEps.isEmpty()) {
@@ -1090,6 +1100,17 @@ public class PlayerActivity extends AppCompatActivity {
                 landscapeInsetLeft = insets.left;
                 landscapeInsetRight = insets.right;
                 landscapeInsetBottom = insets.bottom;
+                if (layoutSafetyUnlock != null) {
+                    ViewGroup.MarginLayoutParams slp = (ViewGroup.MarginLayoutParams) layoutSafetyUnlock.getLayoutParams();
+                    if (slp != null) {
+                        int desiredStart = (int) dpToPx(24) + landscapeInsetLeft;
+                        if (slp.getMarginStart() != desiredStart) {
+                            slp.setMarginStart(desiredStart);
+                            layoutSafetyUnlock.setLayoutParams(slp);
+                        }
+                    }
+                }
+                applySubtitleStyle();
                 int padH = PlayerKeys.isTv() ? (int) dpToPx(32) : (int) dpToPx(16);
                 int padTop = PlayerKeys.isTv() ? (int) dpToPx(24) : (int) dpToPx(14);
                 int padBottom = (int) dpToPx(20);
@@ -1525,23 +1546,7 @@ public class PlayerActivity extends AppCompatActivity {
         playerView.setShowVrButton(isPipSupported());
 
         // Initialize Media3 MediaSession & background PlaybackService
-        try {
-            Intent sessionIntent = new Intent(this, PlayerActivity.class);
-            if (anime != null) sessionIntent.putExtra("slug", anime.slug);
-            sessionIntent.putExtra("selectedIndex", currentIndex);
-
-            PendingIntent pi = PendingIntent.getActivity(this, 0, sessionIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
-            mediaSession = new MediaSession.Builder(this, forwardingPlayer)
-                    .setSessionActivity(pi)
-                    // Whitelist controller: hanya app sendiri, controller notifikasi media,
-                    // dan sistem tepercaya (lockscreen/headset). Pihak ketiga ditolak.
-                    .setCallback(PlaybackService.createControllerCallback(this))
-                    .build();
-            PlaybackService.setActiveSession(mediaSession);
-
-            checkAndStartPlaybackService();
-        } catch (Throwable ignored) {}
+        initMediaSession();
 
         // Hide default ExoPlayer subtitle view since we use seamless custom overlay
         androidx.media3.ui.SubtitleView subView = playerView.getSubtitleView();
@@ -1611,8 +1616,10 @@ public class PlayerActivity extends AppCompatActivity {
                     ((ImageView) btnExoPlayPause).setImageResource(isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
                 }
                 if (isPlaying) {
+                    PlaybackService.onPlaybackStarted();
                     startProgressTracker();
                 } else {
+                    PlaybackService.onPlaybackPaused();
                     stopProgressTracker();
                     saveCurrentPlayback();
                 }
@@ -1789,6 +1796,32 @@ public class PlayerActivity extends AppCompatActivity {
                     startPlaybackServiceDirectly();
                 }
         );
+    }
+
+    private void initMediaSession() {
+        if (forwardingPlayer == null) return;
+        try {
+            if (mediaSession != null) {
+                try {
+                    mediaSession.release();
+                } catch (Throwable ignored) {}
+                mediaSession = null;
+            }
+            Intent sessionIntent = new Intent(this, PlayerActivity.class);
+            if (anime != null) sessionIntent.putExtra("slug", anime.slug);
+            sessionIntent.putExtra("selectedIndex", currentIndex);
+
+            PendingIntent pi = PendingIntent.getActivity(this, 0, sessionIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            mediaSession = new MediaSession.Builder(this, forwardingPlayer)
+                    .setSessionActivity(pi)
+                    // Whitelist controller: hanya app sendiri, controller notifikasi media,
+                    // dan sistem tepercaya (lockscreen/headset). Pihak ketiga ditolak.
+                    .setCallback(PlaybackService.createControllerCallback(this))
+                    .build();
+            PlaybackService.setActiveSession(mediaSession);
+            checkAndStartPlaybackService();
+        } catch (Throwable ignored) {}
     }
 
     private void checkAndStartPlaybackService() {
@@ -4359,6 +4392,7 @@ public class PlayerActivity extends AppCompatActivity {
         b.setPositiveButton(R.string.dialog_load, (dialog, which) -> {
             String url = input.getText().toString().trim();
             if (!url.isEmpty()) {
+                subtitleManager.setSubEnabled(true);
                 subtitleManager.loadRawTrack(url, "Kustom URL", "custom");
             }
         });
@@ -4914,8 +4948,11 @@ public class PlayerActivity extends AppCompatActivity {
             marginDp = "high".equals(pos) ? 28 : ("mid".equals(pos) ? 18 : 10);
         } else {
             marginDp = "high".equals(pos) ? 54 : ("mid".equals(pos) ? 36 : 22);
+            if (isControllerVisible) {
+                marginDp = Math.max(marginDp, 84);
+            }
         }
-        int marginPx = (int) (marginDp * density);
+        int marginPx = (int) (marginDp * density) + (!isTv && !isPortraitMobile && !isPip ? landscapeInsetBottom : 0);
         if (lp.bottomMargin != marginPx) {
             lp.bottomMargin = marginPx;
             tvSubtitles.setLayoutParams(lp);
@@ -5553,10 +5590,13 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         isActivityRunning = true;
+        PlaybackService.onPlaybackResumed();
         if (player == null && anime != null && currentIndex >= 0 && currentIndex < episodeList.size()) {
             long resumeMs = Math.max(0L, PlaybackDataHolder.getPositionMs());
             setupPlayer();
             playEpisodeWithServer(currentIndex, preferredServer, resumeMs);
+        } else if (player != null && PlaybackService.getActiveSession() == null) {
+            initMediaSession();
         }
         updateOrientationLayout(getResources().getConfiguration().orientation);
         View root = findViewById(R.id.layout_player_root);
@@ -5661,6 +5701,9 @@ public class PlayerActivity extends AppCompatActivity {
             outState.putString("saved_slug", anime.slug);
             outState.putInt("saved_anilist_id", anime.anilistId);
             outState.putString("saved_title", anime.title);
+            outState.putString("saved_romaji_title", anime.romajiTitle);
+            outState.putString("saved_poster", anime.poster);
+            outState.putString("saved_format", anime.format);
         }
         outState.putInt("saved_index", currentIndex);
         outState.putBoolean("saved_started_in_landscape", startedInLandscape);

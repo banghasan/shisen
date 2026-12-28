@@ -37,29 +37,31 @@ public class GtxTranslatorTest {
 
     @Test
     public void testPartialHtmlResponseRetriesMissingAndUntranslatedCues() throws Exception {
-        // Pass 1 di ep0 hanya mengembalikan <p id="0">, melewatkan id=1 dan mengembalikan English di id=2
+        // Pass 1 di ep0 mengembalikan >=50% cue valid (<p id="0"> & <p id="1">), melewatkan id=2 dan mengembalikan English di id=3
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
-                .setBody("[\"<p id=\\\"0\\\">Aku akan melindungimu.</p><p id=\\\"2\\\">Where are you going now?</p>\"]"));
-        // Retry sub-chunk di ep1 menerima indeks 0 & 1 (untuk cue asli 1 & 2) dan mengembalikan terjemahan Indonesia
+                .setBody("[\"<p id=\\\"0\\\">Aku akan melindungimu.</p><p id=\\\"1\\\">Tetaplah di sini.</p><p id=\\\"3\\\">Where are you going now?</p>\"]"));
+        // Retry sub-chunk di ep1 menerima indeks 0 & 1 (untuk cue asli 2 & 3) dan mengembalikan terjemahan Indonesia
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
                 .setBody("[\"<p id=\\\"0\\\">Jangan takut!</p><p id=\\\"1\\\">Mau pergi ke mana kamu sekarang?</p>\"]"));
 
         List<SubtitleCue> batch = Arrays.asList(
                 new SubtitleCue(0, 2000, "I will protect you."),
-                new SubtitleCue(2000, 4000, "Do not be afraid!"),
-                new SubtitleCue(4000, 6000, "Where are you going now?")
+                new SubtitleCue(2000, 3000, "Stay right here."),
+                new SubtitleCue(3000, 5000, "Do not be afraid!"),
+                new SubtitleCue(5000, 7000, "Where are you going now?")
         );
 
         OkHttpClient client = new OkHttpClient();
         Map<String, String> canon = new HashMap<>();
         List<String> out = GtxTranslator.translateBatch(client, batch, null, canon, "en");
 
-        assertEquals(3, out.size());
+        assertEquals(4, out.size());
         assertEquals("Aku akan melindungimu.", out.get(0));
-        assertEquals("Jangan takut!", out.get(1));
-        assertEquals("Mau pergi ke mana kamu sekarang?", out.get(2));
+        assertEquals("Tetaplah di sini.", out.get(1));
+        assertEquals("Jangan takut!", out.get(2));
+        assertEquals("Mau pergi ke mana kamu sekarang?", out.get(3));
 
         RecordedRequest r1 = server.takeRequest();
         assertTrue(r1.getPath().startsWith("/ep0"));

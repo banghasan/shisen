@@ -82,6 +82,7 @@ public class AppUpdateManager {
     private volatile boolean isChecking = false;
     private volatile boolean isDownloading = false;
     private volatile boolean isDownloadCancelled = false;
+    private final java.util.concurrent.atomic.AtomicLong downloadJobSeq = new java.util.concurrent.atomic.AtomicLong(0);
     private volatile Call activeDownloadCall;
     private volatile Thread activeDownloadThread;
     private volatile File pendingApkFile;
@@ -172,6 +173,8 @@ public class AppUpdateManager {
                 }
             } catch (Exception e) {
                 onCheckFinished(activity, isManual, false, "Koneksi terganggu: " + e.getMessage(), null, null, null, 0, null);
+            } finally {
+                isChecking = false;
             }
         }).start();
     }
@@ -200,11 +203,15 @@ public class AppUpdateManager {
 
     private static UpdateCandidate parseCandidate(JSONObject releaseObj, String installedVersion, boolean isTvFlavor) {
         if (releaseObj == null) return null;
-        if (releaseObj.optBoolean("draft", false)) return null;
+        if (releaseObj.optBoolean("draft", false) || releaseObj.optBoolean("prerelease", false)) return null;
         String tagName = releaseObj.optString("tag_name", "");
         if (tagName.isEmpty()) return null;
 
         String cleanRemote = tagName.replaceFirst("^v", "");
+        String lowerRemote = cleanRemote.toLowerCase(Locale.US);
+        if (lowerRemote.contains("-beta") || lowerRemote.contains("-alpha") || lowerRemote.contains("-rc")) {
+            return null;
+        }
         String cleanInstalled = installedVersion != null ? installedVersion.replaceFirst("^v", "") : "";
 
         if (!isNewerVersion(cleanRemote, cleanInstalled)) {
@@ -251,6 +258,11 @@ public class AppUpdateManager {
         }
 
         return new UpdateCandidate(tagName, cleanRemote, bodyNotes, downloadUrl, apkSize, htmlUrl);
+    }
+
+    private static boolean isActivityAlive(Activity activity) {
+        if (activity == null || activity.isFinishing()) return false;
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR1 || !activity.isDestroyed();
     }
 
     private void onCheckFinished(Activity activity, boolean isManual, boolean hasUpdate, String errorMsg,
@@ -395,6 +407,7 @@ public class AppUpdateManager {
             tvStatus.setText("Menghubungkan ke GitHub...");
         }
 
+        final long jobId = downloadJobSeq.incrementAndGet();
         isDownloading = true;
         isDownloadCancelled = false;
 
@@ -406,6 +419,7 @@ public class AppUpdateManager {
             btnCancel.setOnClickListener(v -> {
                 HapticHelper.performClick(v);
                 isDownloadCancelled = true;
+                downloadJobSeq.incrementAndGet();
                 if (activeDownloadCall != null) {
                     try {
                         activeDownloadCall.cancel();
@@ -414,7 +428,9 @@ public class AppUpdateManager {
                 if (activeDownloadThread != null) {
                     activeDownloadThread.interrupt();
                 }
-                downloadDialog.dismiss();
+                if (isActivityAlive(activity) && downloadDialog.isShowing()) {
+                    downloadDialog.dismiss();
+                }
                 isDownloading = false;
                 Toast.makeText(activity, R.string.update_toast_cancelled, Toast.LENGTH_SHORT).show();
             });
@@ -426,7 +442,8 @@ public class AppUpdateManager {
         }
 
         activeDownloadThread = new Thread(() -> {
-            File tmpFile = new File(targetApk.getParentFile(), targetApk.getName() + ".tmp");
+            File tmpFile = new File(targetApk.getParentFile(), targetApk.getName() + ".tmp." + jobId);
+            Call localCall = null;
             try {
                 OkHttpClient client = HttpClientProvider.getClient().newBuilder()
                         .readTimeout(120, TimeUnit.SECONDS)
@@ -438,8 +455,9 @@ public class AppUpdateManager {
                         .header("User-Agent", "Shisen-Android")
                         .build();
 
-                activeDownloadCall = client.newCall(req);
-                try (Response resp = activeDownloadCall.execute()) {
+                localCall = client.newCall(req);
+                activeDownloadCall = localCall;
+                try (Response resp = localCall.execute()) {
                     if (!resp.isSuccessful() || resp.body() == null) {
                         throw new Exception("HTTP " + resp.code());
                     }
@@ -460,7 +478,7 @@ public class AppUpdateManager {
                         long lastUpdateMs = 0;
 
                         while ((bytesRead = in.read(buffer)) != -1) {
-                            if (isDownloadCancelled || Thread.currentThread().isInterrupted()) {
+                            if (isDownloadCancelled || downloadJobSeq.get() != jobId || Thread.currentThread().isInterrupted()) {
                                 if (tmpFile.exists()) tmpFile.delete();
                                 return;
                             }
@@ -474,7 +492,7 @@ public class AppUpdateManager {
                                 final long cur = downloadedBytes;
                                 final long tot = totalBytes;
                                 mainHandler.post(() -> {
-                                    if (downloadDialog.isShowing()) {
+                                    if (downloadJobSeq.get() == jobId && isActivityAlive(activity) && downloadDialog.isShowing()) {
                                         if (tot > 0) {
                                             int pct = (int) Math.min(100, (cur * 100L) / tot);
                                             if (pbHorizontal != null) pbHorizontal.setProgress(pct);
@@ -497,10 +515,12 @@ public class AppUpdateManager {
                         }
                         fos.flush();
                     } finally {
-                        activeDownloadCall = null;
+                        if (activeDownloadCall == localCall) {
+                            activeDownloadCall = null;
+                        }
                     }
 
-                    if (isDownloadCancelled || Thread.currentThread().isInterrupted()) {
+                    if (isDownloadCancelled || downloadJobSeq.get() != jobId || Thread.currentThread().isInterrupted()) {
                         if (tmpFile.exists()) tmpFile.delete();
                         return;
                     }
@@ -514,8 +534,9 @@ public class AppUpdateManager {
                     }
 
                     mainHandler.post(() -> {
+                        if (downloadJobSeq.get() != jobId) return;
                         isDownloading = false;
-                        if (downloadDialog.isShowing()) {
+                        if (isActivityAlive(activity) && downloadDialog.isShowing()) {
                             downloadDialog.dismiss();
                         }
                         if (!isDownloadCancelled && targetApk.exists()) {
@@ -524,14 +545,17 @@ public class AppUpdateManager {
                     });
                 }
             } catch (Exception e) {
-                activeDownloadCall = null;
+                if (activeDownloadCall == localCall) {
+                    activeDownloadCall = null;
+                }
                 if (tmpFile.exists()) {
                     //noinspection ResultOfMethodCallIgnored
                     tmpFile.delete();
                 }
                 mainHandler.post(() -> {
+                    if (downloadJobSeq.get() != jobId) return;
                     isDownloading = false;
-                    if (downloadDialog.isShowing()) {
+                    if (isActivityAlive(activity) && downloadDialog.isShowing()) {
                         downloadDialog.dismiss();
                     }
                     if (!isDownloadCancelled) {

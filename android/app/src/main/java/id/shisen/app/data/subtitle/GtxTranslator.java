@@ -495,7 +495,7 @@ public class GtxTranslator {
                     .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
                     .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
                     .build();
-            for (String baseEndpoint : ENDPOINTS) {
+            for (String baseEndpoint : activeEndpoints()) {
                 String endpoint = baseEndpoint
                         .replace("sl=en", "sl=auto")
                         .replace("tl=id", "tl=" + safeTarget);

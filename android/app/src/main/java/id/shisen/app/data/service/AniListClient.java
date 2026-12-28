@@ -533,33 +533,37 @@ public class AniListClient {
                         int m = Integer.parseInt(month.trim());
                         if (m >= 1 && m <= 12) {
                             int yInt = Integer.parseInt(y);
-                            int start = yInt * 10000 + m * 100 + 1;
-                            int end = yInt * 10000 + m * 100 + 31;
+                            // AniList startDate_greater/lesser bersifat eksklusif (< dan >)
+                            int start = yInt * 10000 + m * 100;
+                            int end = (m == 12) ? (yInt + 1) * 10000 + 101 : yInt * 10000 + (m + 1) * 100 + 1;
                             filters.append(", startDate_greater: ").append(start).append(", startDate_lesser: ").append(end);
                         } else if (hasSeason) {
                             filters.append(", seasonYear: ").append(y);
                         } else {
-                            filters.append(", startDate_greater: ").append(y).append("0101, startDate_lesser: ").append(y).append("1231");
+                            int yInt = Integer.parseInt(y);
+                            filters.append(", startDate_greater: ").append(yInt - 1).append("1231, startDate_lesser: ").append(yInt + 1).append("0101");
                         }
                     } catch (Exception e) {
                         if (hasSeason) {
                             filters.append(", seasonYear: ").append(y);
                         } else {
-                            filters.append(", startDate_greater: ").append(y).append("0101, startDate_lesser: ").append(y).append("1231");
+                            int yInt = Integer.parseInt(y);
+                            filters.append(", startDate_greater: ").append(yInt - 1).append("1231, startDate_lesser: ").append(yInt + 1).append("0101");
                         }
                     }
                 } else if (hasSeason) {
                     filters.append(", seasonYear: ").append(y);
                 } else {
                     // Pakai startDate agar Movie/OVA/Special/ONA tanpa seasonYear tetap muncul
-                    filters.append(", startDate_greater: ").append(y).append("0101, startDate_lesser: ").append(y).append("1231");
+                    int yInt = Integer.parseInt(y);
+                    filters.append(", startDate_greater: ").append(yInt - 1).append("1231, startDate_lesser: ").append(yInt + 1).append("0101");
                 }
             } else if ("2015-2019".equals(y)) {
-                filters.append(", startDate_greater: 20150101, startDate_lesser: 20191231");
+                filters.append(", startDate_greater: 20141231, startDate_lesser: 20200101");
             } else if ("2010-2014".equals(y)) {
-                filters.append(", startDate_greater: 20100101, startDate_lesser: 20141231");
+                filters.append(", startDate_greater: 20091231, startDate_lesser: 20150101");
             } else if ("2000-2009".equals(y)) {
-                filters.append(", startDate_greater: 20000101, startDate_lesser: 20091231");
+                filters.append(", startDate_greater: 19991231, startDate_lesser: 20100101");
             } else if (y.startsWith("<") || y.contains("2000")) {
                 filters.append(", startDate_lesser: 20000101");
             }
@@ -872,11 +876,16 @@ public class AniListClient {
 
     private static void fetchSecondHopRelations(RelationsResult result, int originalAnimeId, Callback<RelationsResult> callback) {
         if (result == null) return;
+        // Salin list hop-1 agar UI/cache yang menerima hop-1 tidak terkena ConcurrentModificationException
+        RelationsResult enriched = new RelationsResult();
+        enriched.seasons.addAll(result.seasons);
+        enriched.movies.addAll(result.movies);
+
         List<Integer> candidateIds = new ArrayList<>();
         Set<Integer> existingIds = new HashSet<>();
         if (originalAnimeId > 0) existingIds.add(originalAnimeId);
 
-        for (Anime a : result.seasons) {
+        for (Anime a : enriched.seasons) {
             existingIds.add(a.id);
             if (("PREQUEL".equalsIgnoreCase(a.relationType) || "SEQUEL".equalsIgnoreCase(a.relationType) || "PARENT".equalsIgnoreCase(a.relationType))
                     && a.id > 0 && !candidateIds.contains(a.id)) {
@@ -884,7 +893,7 @@ public class AniListClient {
                 if (candidateIds.size() >= 3) break;
             }
         }
-        for (Anime a : result.movies) {
+        for (Anime a : enriched.movies) {
             existingIds.add(a.id);
             if (("PREQUEL".equalsIgnoreCase(a.relationType) || "SEQUEL".equalsIgnoreCase(a.relationType))
                     && a.id > 0 && !candidateIds.contains(a.id)) {
@@ -965,7 +974,7 @@ public class AniListClient {
                                     } else {
                                         subAnime.relationLabel = "Movie";
                                     }
-                                    result.movies.add(subAnime);
+                                    enriched.movies.add(subAnime);
                                     added = true;
                                 } else {
                                     int explicitSeason = extractExplicitSeasonNumber(subAnime.title, subAnime.romajiTitle);
@@ -990,15 +999,15 @@ public class AniListClient {
                                     } else {
                                         subAnime.relationLabel = "Terkait";
                                     }
-                                    result.seasons.add(subAnime);
+                                    enriched.seasons.add(subAnime);
                                     added = true;
                                 }
                             }
                         }
 
                         if (added) {
-                            sortRelationsChronologically(result);
-                            callback.onSuccess(result);
+                            sortRelationsChronologically(enriched);
+                            callback.onSuccess(enriched);
                         }
                     } catch (Throwable ignored) {}
                 }
@@ -1606,7 +1615,9 @@ public class AniListClient {
             } else if (a.nextAiringEpisode == 1) {
                 a.airedEpisodesCount = 0;
             }
-        } else if ("FINISHED".equalsIgnoreCase(a.status) && a.episodesCount > 0) {
+        } else if (("FINISHED".equalsIgnoreCase(a.status)
+                || "RELEASING".equalsIgnoreCase(a.status)
+                || "AIRING".equalsIgnoreCase(a.status)) && a.episodesCount > 0) {
             a.airedEpisodesCount = a.episodesCount;
         }
 

@@ -120,13 +120,34 @@ public class SystemUiHelper {
 
             View decor = win.getDecorView();
             if (decor != null) {
-                int maxHeight = (int) (dm.heightPixels * (isTv ? 0.85f : 0.88f));
+                final int[] lastWidth = {width};
+                final int[] lastMaxHeight = {0};
                 final boolean[] clamped = {false};
+                final android.graphics.Rect visibleFrame = new android.graphics.Rect();
                 Runnable clampIfNeeded = () -> {
-                    if (!dialog.isShowing() || clamped[0]) return;
-                    if (decor.getHeight() > maxHeight) {
+                    if (!dialog.isShowing()) return;
+                    Window currentWin = dialog.getWindow();
+                    if (currentWin == null) return;
+                    android.util.DisplayMetrics curDm = context.getResources().getDisplayMetrics();
+                    int targetWidth = calculateDialogWidth(curDm.widthPixels, curDm.density, isTv);
+                    decor.getWindowVisibleDisplayFrame(visibleFrame);
+                    int availHeight = visibleFrame.height() > 0
+                            ? Math.min(curDm.heightPixels, visibleFrame.height())
+                            : curDm.heightPixels;
+                    int maxHeight = (int) (availHeight * (isTv ? 0.85f : 0.88f));
+
+                    // Reset ke WRAP_CONTENT saat lebar/ruang tersedia berubah agar dialog bisa menyesuaikan ulang
+                    if (targetWidth != lastWidth[0] || (clamped[0] && maxHeight != lastMaxHeight[0])) {
+                        lastWidth[0] = targetWidth;
+                        lastMaxHeight[0] = maxHeight;
+                        clamped[0] = false;
+                        currentWin.setLayout(targetWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                        return;
+                    }
+                    if (!clamped[0] && decor.getHeight() > maxHeight) {
                         clamped[0] = true;
-                        win.setLayout(width, maxHeight);
+                        lastMaxHeight[0] = maxHeight;
+                        currentWin.setLayout(targetWidth, maxHeight);
                     }
                 };
                 decor.post(clampIfNeeded);
@@ -223,15 +244,22 @@ public class SystemUiHelper {
 
         Window win = dialog.getWindow();
         if (win != null && win.getDecorView() != null) {
-            applyContrastToHierarchy(win.getDecorView(), accent);
+            applyContrastToHierarchy(win.getDecorView(), accent, pos, neg, neu);
         }
     }
 
-    private static void applyContrastToHierarchy(View view, int accent) {
-        if (view == null) return;
+    private static void applyContrastToHierarchy(
+            View view,
+            int accent,
+            android.widget.Button pos,
+            android.widget.Button neg,
+            android.widget.Button neu) {
+        if (view == null || view == pos || view == neg || view == neu) return;
         if (view instanceof android.widget.TextView) {
             android.widget.TextView tv = (android.widget.TextView) view;
-            tv.setBackgroundColor(Color.TRANSPARENT);
+            if (tv.getBackground() == null) {
+                tv.setBackgroundColor(Color.TRANSPARENT);
+            }
 
             CharSequence text = tv.getText();
             boolean hasActiveBadge = text != null && (
@@ -284,13 +312,13 @@ public class SystemUiHelper {
             lv.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
                 @Override
                 public void onChildViewAdded(View parent, View child) {
-                    applyContrastToHierarchy(child, accent);
+                    applyContrastToHierarchy(child, accent, pos, neg, neu);
                 }
                 @Override
                 public void onChildViewRemoved(View parent, View child) {}
             });
             for (int i = 0; i < lv.getChildCount(); i++) {
-                applyContrastToHierarchy(lv.getChildAt(i), accent);
+                applyContrastToHierarchy(lv.getChildAt(i), accent, pos, neg, neu);
             }
             if (id.shisen.app.ui.player.PlayerKeys.isTv()) {
                 lv.post(() -> {
@@ -320,7 +348,7 @@ public class SystemUiHelper {
         } else if (view instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) view;
             for (int i = 0; i < vg.getChildCount(); i++) {
-                applyContrastToHierarchy(vg.getChildAt(i), accent);
+                applyContrastToHierarchy(vg.getChildAt(i), accent, pos, neg, neu);
             }
         }
     }
