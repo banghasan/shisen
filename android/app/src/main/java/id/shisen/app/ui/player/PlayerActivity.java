@@ -3218,14 +3218,13 @@ public class PlayerActivity extends AppCompatActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     playerHeight + topInset
             ));
-            ViewCompat.requestApplyInsets(root != null ? root : flPlayerWrapper);
-
             getWindow().setStatusBarColor(Color.BLACK);
             if (controller != null) {
                 controller.show(WindowInsetsCompat.Type.systemBars());
                 controller.setAppearanceLightStatusBars(false);
                 controller.setAppearanceLightNavigationBars(false);
             }
+            ViewCompat.requestApplyInsets(root != null ? root : flPlayerWrapper);
             boolean isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
             if (!isInPip && !gestureController.isScreenLocked() && playerView != null) {
                 playerView.showController();

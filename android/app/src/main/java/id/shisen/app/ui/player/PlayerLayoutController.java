@@ -68,7 +68,6 @@ class PlayerLayoutController {
             int targetMode = getEffectiveResizeMode();
             if (activity.playerView.getResizeMode() != targetMode) {
                 activity.playerView.setResizeMode(targetMode);
-                activity.playerView.post(activity.playerView::requestLayout);
             }
         }
     }
@@ -167,8 +166,19 @@ class PlayerLayoutController {
                 slp.rightMargin = rightM;
                 activity.btnSkipOpEd.setLayoutParams(slp);
             }
-            activity.btnSkipOpEd.setTextSize(TypedValue.COMPLEX_UNIT_SP, isLandscape ? 13f : 11.5f);
-            activity.btnSkipOpEd.setMinHeight((int) dpToPx(44));
+            float targetSp = isLandscape ? 13f : 11.5f;
+            float targetTextSizePx = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    targetSp,
+                    activity.getResources().getDisplayMetrics()
+            );
+            if (Math.abs(activity.btnSkipOpEd.getTextSize() - targetTextSizePx) > 0.5f) {
+                activity.btnSkipOpEd.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp);
+            }
+            int targetMinH = (int) dpToPx(44);
+            if (activity.btnSkipOpEd.getMinimumHeight() != targetMinH) {
+                activity.btnSkipOpEd.setMinHeight(targetMinH);
+            }
         }
         updateBufferingLayoutPosition(controllerVisible);
     }
@@ -263,6 +273,10 @@ class PlayerLayoutController {
                     }
                 }
             } else {
+                landscapeInsetLeft = 0;
+                landscapeInsetRight = 0;
+                landscapeInsetBottom = 0;
+                boolean topInsetChanged = portraitTopInset != insets.top;
                 portraitTopInset = insets.top;
                 if (activity.flPlayerWrapper != null) {
                     if (activity.flPlayerWrapper.getPaddingLeft() != 0 || activity.flPlayerWrapper.getPaddingTop() != portraitTopInset
@@ -277,14 +291,28 @@ class PlayerLayoutController {
                     }
                 }
                 if (activity.layoutPortraitBottom != null) {
-                    activity.layoutPortraitBottom.setPadding(insets.left, 0, insets.right, 0);
+                    if (activity.layoutPortraitBottom.getPaddingLeft() != insets.left
+                            || activity.layoutPortraitBottom.getPaddingTop() != 0
+                            || activity.layoutPortraitBottom.getPaddingRight() != insets.right
+                            || activity.layoutPortraitBottom.getPaddingBottom() != 0) {
+                        activity.layoutPortraitBottom.setPadding(insets.left, 0, insets.right, 0);
+                    }
                 }
                 if (activity.rvPortraitEpisodes != null) {
                     Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
                     int padH = (int) dpToPx(12);
                     int padTop = (int) dpToPx(4);
                     int padBottom = (int) dpToPx(20) + navInsets.bottom;
-                    activity.rvPortraitEpisodes.setPadding(padH, padTop, padH, padBottom);
+                    if (activity.rvPortraitEpisodes.getPaddingLeft() != padH
+                            || activity.rvPortraitEpisodes.getPaddingTop() != padTop
+                            || activity.rvPortraitEpisodes.getPaddingRight() != padH
+                            || activity.rvPortraitEpisodes.getPaddingBottom() != padBottom) {
+                        activity.rvPortraitEpisodes.setPadding(padH, padTop, padH, padBottom);
+                    }
+                }
+                if (topInsetChanged) {
+                    applyExoBottomBarInsets(false);
+                    applySubtitleStyle();
                 }
             }
             return windowInsets;

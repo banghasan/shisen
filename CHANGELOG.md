@@ -2,6 +2,14 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.0-beta.2] - 2026-12-28
+
+### Diperbaiki
+- **Transisi Fullscreen ke Portrait Player (`PlayerActivity.java`, `PlayerLayoutController.java`):**
+  - Memanggil `controller.show(WindowInsetsCompat.Type.systemBars())` sebelum `ViewCompat.requestApplyInsets(...)` saat kembali ke mode portrait agar insets status bar diterapkan dengan benar.
+  - Menghapus `playerView.post(playerView::requestLayout)` di `applyEffectiveResizeMode()` dan menambah guard kesamaan nilai sebelum `setPadding`, `setMinHeight`, dan `setTextSize` untuk mencegah flicker/relayout berulang.
+  - Mereset `landscapeInsetLeft/Right/Bottom` ke `0` di cabang portrait `setupWindowInsets()` serta memanggil `applyExoBottomBarInsets(false)` dan `applySubtitleStyle()` saat `portraitTopInset` berubah.
+
 ## [1.6.0-beta.1] - 2026-12-28
 
 ### Diubah (Modularisasi Arsitektur)
