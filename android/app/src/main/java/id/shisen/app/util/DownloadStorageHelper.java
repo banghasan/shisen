@@ -177,7 +177,21 @@ public final class DownloadStorageHelper {
 
     public static File getSubtitleFile(Context context, String downloadId, String suffix) {
         String ext = (suffix != null && !suffix.isEmpty()) ? suffix : ".vtt";
-        return new File(getSubtitlesDir(context), downloadId + ext);
+        String safeId = (downloadId == null ? "sub" : downloadId)
+                .replace("..", "_")
+                .replace("/", "_")
+                .replace("\\", "_");
+        File dir = getSubtitlesDir(context);
+        File target = new File(dir, safeId + ext);
+        try {
+            String dirCanon = dir.getCanonicalPath() + File.separator;
+            if (!target.getCanonicalPath().startsWith(dirCanon)) {
+                return new File(dir, "sub" + ext);
+            }
+        } catch (java.io.IOException ignored) {
+            return new File(dir, "sub" + ext);
+        }
+        return target;
     }
 
     public static void invalidateUsedBytesCache() {

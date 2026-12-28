@@ -106,7 +106,7 @@ public class DetailActivity extends AppCompatActivity {
     private static final java.util.concurrent.ExecutorService DETAIL_DB_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final DetailEpisodeLoader episodeLoader = new DetailEpisodeLoader(this, mainHandler);
+    private final DetailEpisodeLoader episodeLoader = new DetailEpisodeLoader(this, mainHandler, DETAIL_DB_IO);
     private final DetailHeaderBinder headerBinder = new DetailHeaderBinder(this, mainHandler);
     private final DetailEpisodeGridController episodeGridController =
             new DetailEpisodeGridController(this, mainHandler, DETAIL_DB_IO);
@@ -821,6 +821,12 @@ public class DetailActivity extends AppCompatActivity {
                 isBookmarkedCached = bookmarked;
                 applyBookmarkUiState(bookmarked);
                 lastWatchedEp = watchedEp;
+                if (!allEpisodeList.isEmpty()) {
+                    episodeGridController.setupRangesAndBind(
+                            scrollEpisodeRanges, layoutEpisodeRanges, rvEpisodes, episodeAdapter,
+                            allEpisodeList, episodeList, lastWatchedEp, btnBatchDownload, btnPlayPrimary, btnBookmark);
+                    updateEpisodeRecyclerNextFocusUp();
+                }
                 applyWatchedAndPrimaryButtonState(watchedSet, prog);
                 if (episodeAdapter != null) {
                     episodeAdapter.setDownloadMap(dlMap);
@@ -1044,21 +1050,30 @@ public class DetailActivity extends AppCompatActivity {
             return;
         }
 
-        Episode targetEp = allEpisodeList.get(0);
-        if (lastWatchedEp > 0) {
-            MenatapDatabase.PlaybackProgress prog = MenatapDatabase.getInstance(this).getEpisodeProgress(anime.slug, lastWatchedEp);
-            int targetEpNum = lastWatchedEp;
-            if (!prog.shouldResume() && prog.durationMs > 0 && prog.progressMs >= prog.durationMs - 30_000) {
-                targetEpNum = lastWatchedEp + 1;
-            }
-            for (Episode ep : allEpisodeList) {
-                if (ep.number == targetEpNum) {
-                    targetEp = ep;
-                    break;
-                }
-            }
+        if (lastWatchedEp > 0 && anime != null && anime.slug != null) {
+            final String slug = anime.slug;
+            final int watchedEp = lastWatchedEp;
+            DETAIL_DB_IO.execute(() -> {
+                MenatapDatabase.PlaybackProgress prog = MenatapDatabase.getInstance(this).getEpisodeProgress(slug, watchedEp);
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed() || allEpisodeList.isEmpty()) return;
+                    Episode targetEp = allEpisodeList.get(0);
+                    int targetEpNum = watchedEp;
+                    if (!prog.shouldResume() && prog.durationMs > 0 && prog.progressMs >= prog.durationMs - 30_000) {
+                        targetEpNum = watchedEp + 1;
+                    }
+                    for (Episode ep : allEpisodeList) {
+                        if (ep.number == targetEpNum) {
+                            targetEp = ep;
+                            break;
+                        }
+                    }
+                    launchPlayerForEpisode(targetEp);
+                });
+            });
+            return;
         }
-        launchPlayerForEpisode(targetEp);
+        launchPlayerForEpisode(allEpisodeList.get(0));
     }
 
     /* package */ void launchPlayerForEpisode(Episode targetEp) {

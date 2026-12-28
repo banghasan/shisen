@@ -324,7 +324,7 @@ class PlayerControlsHelper {
                 try {
                     if (activity.player != null && activity.player.isPlaying()) {
                         activity.aniSkipController.checkSkipTimes();
-                        activity.saveCurrentPlayback(false);
+                        activity.historySyncHelper.saveCurrentPlayback(false);
                     }
                 } catch (Throwable ignored) {}
                 if (activity.isActivityRunning) {

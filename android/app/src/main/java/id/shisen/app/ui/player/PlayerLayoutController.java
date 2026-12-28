@@ -1,21 +1,30 @@
 package id.shisen.app.ui.player;
 
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.C;
 import androidx.media3.ui.AspectRatioFrameLayout;
 
+import com.google.android.material.button.MaterialButton;
+
 import id.shisen.app.R;
+import id.shisen.app.ui.detail.DetailActivity;
+import id.shisen.app.util.AnimeThemeManager;
 import id.shisen.app.util.AppSettings;
 
 /** Mengelola tata letak responsif (portrait/landscape/TV), window insets, resize mode, dan gaya subtitle. */
@@ -443,6 +452,231 @@ class PlayerLayoutController {
             }
         } else {
             activity.tvSubtitles.setMaxWidth((int) (activity.getResources().getDisplayMetrics().widthPixels * (isPortraitMobile ? 0.90f : 0.85f)));
+        }
+    }
+
+    /** Menyelaraskan seluruh elemen Portrait Video Mode dan overlay HUD video dengan tema aktif. */
+    void applyPlayerTheme() {
+        int accent = AnimeThemeManager.getPrimaryAccentColor(activity);
+        int surface = AnimeThemeManager.getSurfaceColor(activity);
+        int border = AnimeThemeManager.getBorderColor(activity);
+        int elevated = AnimeThemeManager.getElevatedColor(activity);
+        int voidColor = AnimeThemeManager.getVoidColor(activity);
+        ColorStateList accentTint = ColorStateList.valueOf(accent);
+        ColorStateList borderTint = ColorStateList.valueOf(border);
+        ColorStateList elevatedTint = ColorStateList.valueOf(elevated);
+
+        boolean sao = AnimeThemeManager.isMobileSaoEnabled();
+        boolean tensura = AnimeThemeManager.isTensuraTheme(activity);
+        boolean liquidGlass = AnimeThemeManager.isLiquidGlassTheme(activity);
+        boolean aero = AnimeThemeManager.isAeroTheme(activity);
+        boolean translucentTheme = tensura || liquidGlass || aero;
+        float d = activity.getResources().getDisplayMetrics().density;
+
+        View playerRoot = activity.findViewById(R.id.layout_player_root);
+        if (playerRoot != null) {
+            playerRoot.setBackground(AnimeThemeManager.createRootCanvasDrawable(activity));
+        }
+        if (activity.viewPlayerSeamDivider != null) {
+            activity.viewPlayerSeamDivider.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0x00000000, AnimeThemeManager.withAlpha(accent, 0xCC), 0x00000000}));
+        }
+        if (activity.layoutPortraitBottom != null) {
+            if (sao) {
+                activity.layoutPortraitBottom.setBackground(AnimeThemeManager.createSaoCanvasDrawable(activity));
+            } else if (translucentTheme) {
+                activity.layoutPortraitBottom.setBackground(new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{AnimeThemeManager.withAlpha(voidColor, 0x80), AnimeThemeManager.withAlpha(voidColor, 0xE6)}));
+            } else {
+                activity.layoutPortraitBottom.setBackground(new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{surface, voidColor}));
+            }
+        }
+        if (activity.layoutPortraitHeaderCard != null) {
+            int topColor = translucentTheme
+                    ? AnimeThemeManager.withAlpha(surface, liquidGlass ? 0x7A : 0xB8)
+                    : surface;
+            int bottomColor = sao
+                    ? 0x00111317
+                    : (translucentTheme
+                        ? AnimeThemeManager.withAlpha(voidColor, 0x33)
+                        : AnimeThemeManager.withAlpha(voidColor, 0xF2));
+            AnimeThemeManager.applyBackgroundPreservingPadding(
+                    activity.layoutPortraitHeaderCard,
+                    new GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{topColor, bottomColor}));
+        }
+        View portraitHeaderDivider = activity.findViewById(R.id.view_portrait_header_divider);
+        if (portraitHeaderDivider != null) {
+            int midColor = AnimeThemeManager.withAlpha(sao ? accent : border, sao ? 0x80 : 0x99);
+            portraitHeaderDivider.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0x00000000, midColor, 0x00000000}));
+        }
+        if (activity.cardPortraitPoster != null) {
+            activity.cardPortraitPoster.setRadius(AnimeThemeManager.getThemeCornerRadiusDp(activity, (liquidGlass || aero) ? 10f : 8f) * d);
+            activity.cardPortraitPoster.setStrokeColor(AnimeThemeManager.withAlpha(accent, 0x4D));
+        }
+        if (activity.cardPortraitSynopsis != null) {
+            AnimeThemeManager.applyThemedCardFrame(activity.cardPortraitSynopsis, activity, false);
+        }
+        if (activity.tvPortraitCurrentEp != null) activity.tvPortraitCurrentEp.setTextColor(accent);
+        if (activity.tvPortraitEpCount != null) activity.tvPortraitEpCount.setTextColor(accent);
+        if (activity.tvPortraitSynopsisToggle != null) activity.tvPortraitSynopsisToggle.setTextColor(accent);
+        if (activity.btnPortraitBack != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(
+                    activity.btnPortraitBack, AnimeThemeManager.createFrostedIconButtonDrawable(activity));
+        }
+
+        Button[] portraitPills = {activity.btnPortraitSub, activity.btnPortraitQuality, activity.btnPortraitSpeed, activity.btnPortraitServer, activity.btnPortraitPip};
+        for (Button pill : portraitPills) {
+            if (pill instanceof MaterialButton) {
+                MaterialButton mb = (MaterialButton) pill;
+                if (sao) {
+                    mb.setBackgroundTintList(null);
+                    mb.setCornerRadius(0);
+                    mb.setStrokeWidth(0);
+                    mb.setStateListAnimator(null);
+                    AnimeThemeManager.applyBackgroundPreservingPadding(
+                            mb, AnimeThemeManager.createFrostedGlassButtonDrawable(activity, false));
+                } else if (liquidGlass || tensura || aero) {
+                    mb.setBackgroundTintList(null);
+                    mb.setCornerRadius((int) (17f * d));
+                    mb.setStrokeWidth(0);
+                    mb.setStateListAnimator(null);
+                    AnimeThemeManager.applyBackgroundPreservingPadding(
+                            mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(activity, false, false));
+                } else {
+                    mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(activity, 17f) * d));
+                    mb.setBackgroundTintList(elevatedTint);
+                    mb.setStrokeColor(borderTint);
+                }
+                mb.setIconTint(accentTint);
+            }
+        }
+        if (activity.btnPortraitSort instanceof MaterialButton) {
+            MaterialButton mb = (MaterialButton) activity.btnPortraitSort;
+            if (sao) {
+                mb.setBackgroundTintList(null);
+                mb.setCornerRadius(0);
+                mb.setStrokeWidth(0);
+                mb.setStateListAnimator(null);
+                AnimeThemeManager.applyBackgroundPreservingPadding(
+                        mb, AnimeThemeManager.createFrostedGlassButtonDrawable(activity, false));
+            } else if (liquidGlass || tensura || aero) {
+                mb.setBackgroundTintList(null);
+                mb.setCornerRadius((int) (17f * d));
+                mb.setStrokeWidth(0);
+                mb.setStateListAnimator(null);
+                AnimeThemeManager.applyBackgroundPreservingPadding(
+                        mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(activity, false, false));
+            } else {
+                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(activity, 17f) * d));
+                mb.setBackgroundTintList(ColorStateList.valueOf(surface));
+                mb.setStrokeColor(borderTint);
+            }
+        }
+        if (activity.btnPortraitFullscreen instanceof MaterialButton) {
+            MaterialButton mb = (MaterialButton) activity.btnPortraitFullscreen;
+            if (sao) {
+                mb.setBackgroundTintList(null);
+                mb.setCornerRadius(0);
+                mb.setStrokeWidth(0);
+                mb.setStateListAnimator(null);
+                AnimeThemeManager.applyBackgroundPreservingPadding(
+                        mb, DetailActivity.ensureTvFocusRing(
+                                activity, AnimeThemeManager.createFrostedGlassButtonDrawable(activity, false, true), false, 0f));
+            } else if (liquidGlass || tensura || aero) {
+                mb.setBackgroundTintList(null);
+                mb.setCornerRadius((int) (17f * d));
+                mb.setStrokeWidth(0);
+                mb.setStateListAnimator(null);
+                AnimeThemeManager.applyBackgroundPreservingPadding(
+                        mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(activity, true, false));
+            } else {
+                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(activity, 17f) * d));
+                mb.setBackgroundTintList(ColorStateList.valueOf(ColorUtils.blendARGB(voidColor, accent, 0.16f)));
+                mb.setStrokeColor(accentTint);
+            }
+            mb.setIconTint(accentTint);
+            mb.setTextColor(accent);
+        }
+
+        float hudRadius = AnimeThemeManager.getThemeCornerRadiusDp(activity, 20f);
+        int hudStroke = sao ? AnimeThemeManager.withAlpha(border, 0x99) : AnimeThemeManager.withAlpha(accent, 0x4D);
+        int hudFill = AnimeThemeManager.withAlpha(sao ? surface : voidColor, sao ? 0xE6 : 0xCC);
+        if (activity.hudHoldSpeed != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.hudHoldSpeed,
+                    AnimeThemeManager.createPillDrawable(activity, hudFill, hudStroke, 1f, hudRadius));
+        }
+        if (activity.tvHoldSpeedIcon != null) activity.tvHoldSpeedIcon.setTextColor(accent);
+
+        if (activity.hudOsd != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.hudOsd,
+                    AnimeThemeManager.createPillDrawable(activity, hudFill, hudStroke, 1f, hudRadius));
+        }
+        if (activity.tvOsdIcon != null) activity.tvOsdIcon.setTextColor(accent);
+        if (activity.pbOsdBar != null) {
+            activity.pbOsdBar.setProgressTintList(accentTint);
+            activity.pbOsdBar.setProgressBackgroundTintList(borderTint);
+        }
+
+        if (activity.layoutSafetyUnlock != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.layoutSafetyUnlock,
+                    AnimeThemeManager.createPillDrawable(activity, hudFill, hudStroke, 1f, hudRadius));
+            if (activity.layoutSafetyUnlock instanceof ViewGroup && ((ViewGroup) activity.layoutSafetyUnlock).getChildCount() > 0) {
+                View first = ((ViewGroup) activity.layoutSafetyUnlock).getChildAt(0);
+                if (first instanceof ImageView) ((ImageView) first).setImageTintList(accentTint);
+            }
+        }
+
+        if (activity.layoutBuffering != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.layoutBuffering,
+                    AnimeThemeManager.createPillDrawable(
+                            activity, hudFill, AnimeThemeManager.withAlpha(sao ? border : accent, sao ? 0x99 : 0x33),
+                            1f, AnimeThemeManager.getThemeCornerRadiusDp(activity, 16f)));
+        }
+        if (activity.pbBuffering != null) activity.pbBuffering.setIndeterminateTintList(accentTint);
+        if (activity.tvBufferingText != null) activity.tvBufferingText.setTextColor(accent);
+
+        if (activity.tvRippleLeft != null) activity.tvRippleLeft.setBackground(AnimeThemeManager.createRippleSeekDrawable(activity, true));
+        if (activity.tvRippleRight != null) activity.tvRippleRight.setBackground(AnimeThemeManager.createRippleSeekDrawable(activity, false));
+
+        if (activity.btnSkipOpEd instanceof MaterialButton) {
+            MaterialButton mb = (MaterialButton) activity.btnSkipOpEd;
+            if (sao) {
+                mb.setBackgroundTintList(null);
+                mb.setCornerRadius(0);
+                mb.setStrokeWidth(0);
+                mb.setStateListAnimator(null);
+                AnimeThemeManager.applyBackgroundPreservingPadding(
+                        mb, DetailActivity.ensureTvFocusRing(
+                                activity, AnimeThemeManager.createFrostedGlassButtonDrawable(activity, false, true), false, 0f));
+            } else {
+                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(activity, 20f) * d));
+                mb.setBackgroundTintList(ColorStateList.valueOf(AnimeThemeManager.withAlpha(voidColor, 0xD9)));
+                mb.setStrokeColor(accentTint);
+            }
+            mb.setIconTint(accentTint);
+            mb.setTextColor(accent);
+        }
+
+        if (activity.btnScreenLock != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.btnScreenLock, AnimeThemeManager.createBadgeFrostDrawable(activity));
+        }
+        if (activity.tvTopQuality != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.tvTopQuality, AnimeThemeManager.createBadgeFrostDrawable(activity));
+            activity.tvTopQuality.setTextColor(accent);
+        }
+        if (activity.tvPlayerClock != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.tvPlayerClock, AnimeThemeManager.createBadgeFrostDrawable(activity));
+        }
+        if (activity.btnPlayerBack != null) {
+            AnimeThemeManager.applyBackgroundPreservingPadding(activity.btnPlayerBack, AnimeThemeManager.createExoButtonDrawable(activity, false));
         }
     }
 }

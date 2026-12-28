@@ -32,7 +32,6 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import id.shisen.app.R;
-import id.shisen.app.data.db.MenatapDatabase;
 import id.shisen.app.data.model.Episode;
 import id.shisen.app.data.subtitle.SubtitleCue;
 import id.shisen.app.data.model.SubtitleTrack;
@@ -80,9 +79,7 @@ class PlayerDialogsHelper {
                         activity.player.play();
                     }
                     if (activity.anime != null && activity.anime.slug != null) {
-                        final String aSlug = activity.anime.slug;
-                        final int aEp = epNumber;
-                        activity.dbExecutor.execute(() -> MenatapDatabase.getInstance(activity).clearEpisodeProgress(aSlug, aEp));
+                        activity.historySyncHelper.clearEpisodeProgressAsync(activity.anime.slug, epNumber);
                     }
                 })
                 .setOnCancelListener(d -> {
@@ -125,8 +122,8 @@ class PlayerDialogsHelper {
                             activity.currentStreamSource.url = chosenUrl;
                             activity.currentStreamSource.quality = chosenKey;
                             activity.currentStreamSource.isHls = chosenUrl.contains(".m3u8");
-                            activity.setQualityButtonsText(chosenKey);
-                            activity.startExoPlayback(activity.currentStreamSource, activity.episodeList.get(activity.currentIndex), resumeMs);
+                            activity.engineController.setQualityButtonsText(chosenKey);
+                            activity.streamSourceController.startExoPlayback(activity.currentStreamSource, activity.episodeList.get(activity.currentIndex), resumeMs);
                             Toast.makeText(activity, activity.getString(R.string.player_toast_quality_changed, chosenKey), Toast.LENGTH_SHORT).show();
                         }
                         d.dismiss();
@@ -140,7 +137,7 @@ class PlayerDialogsHelper {
         }
 
         // 2. Periksa varian resolusi HLS nyata yang didukung perangkat
-        List<Integer> availableHeights = activity.getSupportedVideoHeights();
+        List<Integer> availableHeights = activity.engineController.getSupportedVideoHeights();
         List<CharSequence> qualitiesList = new ArrayList<>();
         List<String> keysList = new ArrayList<>();
 
@@ -149,7 +146,7 @@ class PlayerDialogsHelper {
             qualitiesList.add(activity.getString(R.string.player_quality_single_item, singleH));
             keysList.add("auto");
         } else if (availableHeights.size() >= 2) {
-            int activeH = activity.getActiveVideoHeight();
+            int activeH = activity.engineController.getActiveVideoHeight();
             qualitiesList.add(activeH > 0
                     ? activity.getString(R.string.player_quality_auto_active_item, activeH)
                     : activity.getString(R.string.player_quality_auto_item));
@@ -195,8 +192,8 @@ class PlayerDialogsHelper {
                     String label = availableHeights.size() == 1
                             ? (availableHeights.get(0) + "p")
                             : ("auto".equals(key) ? "Auto" : (key + "p"));
-                    activity.setQualityButtonsText(label);
-                    activity.applyHlsTrackSelection(key);
+                    activity.engineController.setQualityButtonsText(label);
+                    activity.engineController.applyHlsTrackSelection(key);
                     activity.getSharedPreferences("menatap_player_prefs", Context.MODE_PRIVATE)
                             .edit().putString("pref_quality", key).apply();
                     Toast.makeText(activity, activity.getString(R.string.player_toast_quality_changed, label), Toast.LENGTH_SHORT).show();
@@ -233,8 +230,8 @@ class PlayerDialogsHelper {
                 .setSingleChoiceItems(qualities, selectedIndex, (d, which) -> {
                     String key = qKeys[which];
                     String label = qualities[which].toString().split(" ")[0];
-                    activity.setQualityButtonsText(label);
-                    activity.applyHlsTrackSelection(key);
+                    activity.engineController.setQualityButtonsText(label);
+                    activity.engineController.applyHlsTrackSelection(key);
                     activity.getSharedPreferences("menatap_player_prefs", Context.MODE_PRIVATE)
                             .edit().putString("pref_quality", key).apply();
                     Toast.makeText(activity, activity.getString(R.string.player_toast_quality_changed, label), Toast.LENGTH_SHORT).show();
@@ -617,7 +614,7 @@ class PlayerDialogsHelper {
             if (activity.audioSyncEngine != null) {
                 activity.audioSyncEngine.setSubtitleTimeline(activity.subtitleManager.getActiveCuesSnapshot(), activity.subtitleManager.getSubtitleRateScale());
                 activity.audioSyncEngine.setActive(true);
-                activity.dbExecutor.execute(() -> {
+                activity.historySyncHelper.executeDb(() -> {
                     AudioSpeechSyncEngine.EvaluationResult res = activity.audioSyncEngine.evaluateNow(true);
                     activity.runOnUiThread(() -> {
                         if (activity.isFinishing() || activity.isDestroyed()) return;

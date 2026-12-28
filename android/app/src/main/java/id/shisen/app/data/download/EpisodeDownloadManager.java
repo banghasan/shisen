@@ -8,7 +8,6 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.database.DatabaseProvider;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.cache.Cache;
@@ -85,9 +84,10 @@ public class EpisodeDownloadManager {
     private final Map<String, Map<String, String>> hostHeadersMap = new ConcurrentHashMap<>();
     private volatile Map<String, String> lastActiveHeaders = java.util.Collections.emptyMap();
 
-    private DatabaseProvider databaseProvider;
+    private StandaloneDatabaseProvider databaseProvider;
     private SimpleCache downloadCache;
     private DataSource.Factory headerInjectingFactory;
+    private ExecutorService media3DownloadExecutor;
     private DownloadManager media3DownloadManager;
     private volatile boolean initialized = false;
     private volatile boolean isPollingProgress = false;
@@ -177,12 +177,13 @@ public class EpisodeDownloadManager {
         headerInjectingFactory = HlsSegmentDownloader.createHeaderInjectingFactory(
                 baseOkHttp, hostHeadersMap, () -> lastActiveHeaders);
 
+        media3DownloadExecutor = Executors.newFixedThreadPool(2);
         media3DownloadManager = new DownloadManager(
                 appContext,
                 databaseProvider,
                 downloadCache,
                 headerInjectingFactory,
-                Executors.newFixedThreadPool(2)
+                media3DownloadExecutor
         );
         media3DownloadManager.setMaxParallelDownloads(2);
         media3DownloadManager.addListener(new DownloadManager.Listener() {
@@ -403,6 +404,9 @@ public class EpisodeDownloadManager {
     private void startMedia3Download(Anime anime, Episode episode, StreamSource source,
                                      String id, String targetQuality, EnqueueCallback callback) {
         try {
+            MenatapDatabase db = MenatapDatabase.getInstance(appContext);
+            if (db.getDownloadById(id) == null) return;
+
             boolean isHls = source.isHls || (source.url != null && source.url.contains(".m3u8"));
             String chosenUrl = isHls ? source.url : pickUrlForTargetQuality(source, targetQuality);
             if (chosenUrl == null || chosenUrl.isEmpty()) chosenUrl = source.url;
@@ -425,6 +429,8 @@ public class EpisodeDownloadManager {
             FastSubtitleState subState = prepareFastLocalSubtitles(
                     anime.slug, episode.number, id, source, headers.get("Referer"));
 
+            if (db.getDownloadById(id) == null) return;
+
             DownloadRecord rec = new DownloadRecord();
             rec.id = id;
             rec.slug = anime.slug;
@@ -440,7 +446,7 @@ public class EpisodeDownloadManager {
             rec.status = DownloadRecord.STATUS_QUEUED;
             rec.progress = 0;
             rec.storageType = DownloadStorageHelper.getEffectiveStorageType(appContext);
-            MenatapDatabase.getInstance(appContext).upsertDownload(rec);
+            db.upsertDownload(rec);
             scheduleIndonesianAndAiSubtitlesAsync(anime, episode, id, source, subState);
 
             String mimeType = rec.isHls ? MimeTypes.APPLICATION_M3U8 : MimeTypes.VIDEO_MP4;
@@ -570,7 +576,8 @@ public class EpisodeDownloadManager {
         final int epNumber = episode != null ? episode.number : 1;
 
         subtitleExecutor.execute(() -> {
-            if (MenatapDatabase.getInstance(appContext).getDownloadById(dlId) == null) return;
+            final MenatapDatabase db = MenatapDatabase.getInstance(appContext);
+            if (db.getDownloadById(dlId) == null) return;
 
             List<SubtitleCue> srcCues = fastState.sourceCues;
             String sourceId = fastState.sourceIdentifier;
@@ -584,6 +591,7 @@ public class EpisodeDownloadManager {
                 if (extId != null && !extId.isEmpty()) {
                     List<SubtitleCue> cleanExt = applyLexicon(extId);
                     File idFile = DownloadStorageHelper.getSubtitleFile(appContext, dlId, ".vtt");
+                    if (db.getDownloadById(dlId) == null) return;
                     if (writeVttFileSafe(idFile, cleanExt)) {
                         bestPath = idFile.getAbsolutePath();
                         needIdFromExternal = false;
@@ -594,6 +602,7 @@ public class EpisodeDownloadManager {
                     if (osId != null && !osId.isEmpty()) {
                         List<SubtitleCue> cleanOs = applyLexicon(osId);
                         File idFile = DownloadStorageHelper.getSubtitleFile(appContext, dlId, ".vtt");
+                        if (db.getDownloadById(dlId) == null) return;
                         if (writeVttFileSafe(idFile, cleanOs)) {
                             bestPath = idFile.getAbsolutePath();
                             needIdFromExternal = false;
@@ -610,6 +619,7 @@ public class EpisodeDownloadManager {
                     sourceId = "ext_" + dlId + "_en";
                     sourceLang = "en";
                     File enFile = DownloadStorageHelper.getSubtitleFile(appContext, dlId, ".en.vtt");
+                    if (db.getDownloadById(dlId) == null) return;
                     writeVttFileSafe(enFile, extEn);
                     if (bestPath == null || bestPath.isEmpty()) {
                         bestPath = enFile.getAbsolutePath();
@@ -625,6 +635,7 @@ public class EpisodeDownloadManager {
                 List<SubtitleCue> aiCues = translateWithAiBlocking(sourceId, srcCues, aiKey.trim());
                 if (aiCues != null && !aiCues.isEmpty()) {
                     File aiFile = DownloadStorageHelper.getSubtitleFile(appContext, dlId, ".ai.vtt");
+                    if (db.getDownloadById(dlId) == null) return;
                     if (writeVttFileSafe(aiFile, aiCues)) {
                         bestPath = aiFile.getAbsolutePath();
                         savedAi = true;
@@ -640,24 +651,30 @@ public class EpisodeDownloadManager {
                     List<SubtitleCue> atId = fetchExternalAnimeToshoCues(animeTitle, epNumber, isMovie, false);
                     if (atId != null && !atId.isEmpty()) {
                         List<SubtitleCue> merged = mergeWithSourceGapsIfValid(srcCues, atId, sourceLang);
-                        if (merged != null && !merged.isEmpty() && writeVttFileSafe(idFile, merged)) {
-                            if (!savedAi) bestPath = idFile.getAbsolutePath();
-                            savedId = true;
+                        if (merged != null && !merged.isEmpty()) {
+                            if (db.getDownloadById(dlId) == null) return;
+                            if (writeVttFileSafe(idFile, merged)) {
+                                if (!savedAi) bestPath = idFile.getAbsolutePath();
+                                savedId = true;
+                            }
                         }
                     }
                 }
                 if (!savedId) {
                     List<SubtitleCue> gtxCues = translateWithGtxBlocking(sourceId, srcCues, sourceLang);
-                    if (gtxCues != null && !gtxCues.isEmpty() && writeVttFileSafe(idFile, gtxCues)) {
-                        if (!savedAi) bestPath = idFile.getAbsolutePath();
+                    if (gtxCues != null && !gtxCues.isEmpty()) {
+                        if (db.getDownloadById(dlId) == null) return;
+                        if (writeVttFileSafe(idFile, gtxCues)) {
+                            if (!savedAi) bestPath = idFile.getAbsolutePath();
+                        }
                     }
                 }
             }
 
             // Persist path subtitle terbaik jika record masih ada
             if (bestPath != null && !bestPath.isEmpty()
-                    && MenatapDatabase.getInstance(appContext).getDownloadById(dlId) != null) {
-                MenatapDatabase.getInstance(appContext).updateDownloadSubtitlePath(dlId, bestPath);
+                    && db.getDownloadById(dlId) != null) {
+                db.updateDownloadSubtitlePath(dlId, bestPath);
                 DownloadStorageHelper.invalidateUsedBytesCache();
                 notifyListeners();
             }
@@ -1041,9 +1058,21 @@ public class EpisodeDownloadManager {
             }
         } catch (Throwable ignored) {}
         try {
+            if (media3DownloadExecutor != null) {
+                media3DownloadExecutor.shutdownNow();
+                media3DownloadExecutor = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
             if (downloadCache != null) {
                 downloadCache.release();
                 downloadCache = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (databaseProvider != null) {
+                databaseProvider.close();
+                databaseProvider = null;
             }
         } catch (Throwable ignored) {}
         initialized = false;

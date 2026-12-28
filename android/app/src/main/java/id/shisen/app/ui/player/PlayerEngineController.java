@@ -21,6 +21,9 @@ import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
@@ -38,11 +41,14 @@ import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.SubtitleView;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import id.shisen.app.R;
-import id.shisen.app.data.db.MenatapDatabase;
 import id.shisen.app.data.model.Episode;
 import id.shisen.app.data.service.HttpClientProvider;
+import id.shisen.app.data.service.StreamResolver;
 import id.shisen.app.data.subtitle.AudioSpeechSyncEngine;
 import id.shisen.app.util.AppSettings;
 import id.shisen.app.util.PerfLogger;
@@ -55,6 +61,7 @@ class PlayerEngineController {
     private ForwardingPlayer forwardingPlayer;
     private MediaSession mediaSession;
     private ActivityResultLauncher<String> postNotificationLauncher;
+    String lastAppliedQualityKey = "";
 
     PlayerEngineController(PlayerActivity activity) {
         this.activity = activity;
@@ -292,18 +299,13 @@ class PlayerEngineController {
                     if (activity.layoutBuffering != null) activity.layoutBuffering.setVisibility(View.GONE);
                 }
                 if (playbackState == Player.STATE_READY) {
-                    activity.streamRetryAttempts = 0;
-                    activity.serverFailoverCount = 0;
+                    activity.streamSourceController.resetRetryCounters();
                 }
 
                 if (playbackState == Player.STATE_ENDED) {
                     if (activity.anime != null && activity.currentIndex >= 0 && activity.currentIndex < activity.episodeList.size()) {
                         Episode currEp = activity.episodeList.get(activity.currentIndex);
-                        PlayerActivity.dbExecutor.execute(() -> {
-                            try {
-                                MenatapDatabase.getInstance(activity.getApplicationContext()).clearEpisodeProgress(activity.anime.slug, currEp.number);
-                            } catch (Throwable ignored) {}
-                        });
+                        activity.historySyncHelper.clearEpisodeProgressAsync(activity.anime.slug, currEp.number);
                     }
                     if (activity.sleepTimerEndOfEpisode) {
                         activity.sleepTimerEndOfEpisode = false;
@@ -334,22 +336,22 @@ class PlayerEngineController {
                 } else {
                     PlaybackService.onPlaybackPaused();
                     activity.controlsHelper.stopProgressTracker();
-                    activity.saveCurrentPlayback();
+                    activity.historySyncHelper.saveCurrentPlayback();
                 }
             }
 
             @Override
             public void onTracksChanged(@NonNull Tracks tracks) {
-                activity.preferJapaneseAudioTrack(tracks);
+                preferJapaneseAudioTrack(tracks);
                 if (activity.currentStreamSource != null && "Offline".equals(activity.currentStreamSource.provider)) {
-                    activity.syncQualityButtonWithActiveTrack();
+                    syncQualityButtonWithActiveTrack();
                     return;
                 }
                 String savedQuality = activity.getSharedPreferences("menatap_player_prefs", Context.MODE_PRIVATE)
                         .getString("pref_quality", "auto");
                 if (PlayerKeys.isTv()) {
                     if (savedQuality != null && !"auto".equalsIgnoreCase(savedQuality)) {
-                        activity.applyHlsTrackSelection(savedQuality);
+                        applyHlsTrackSelection(savedQuality);
                     }
                     return;
                 }
@@ -358,11 +360,11 @@ class PlayerEngineController {
                     return;
                 }
                 if (savedQuality != null && !"auto".equalsIgnoreCase(savedQuality)) {
-                    if (!savedQuality.equalsIgnoreCase(activity.lastAppliedQualityKey)) {
-                        activity.applyHlsTrackSelection(savedQuality);
+                    if (!savedQuality.equalsIgnoreCase(lastAppliedQualityKey)) {
+                        applyHlsTrackSelection(savedQuality);
                     }
                 } else {
-                    activity.syncQualityButtonWithActiveTrack();
+                    syncQualityButtonWithActiveTrack();
                 }
             }
 
@@ -377,87 +379,7 @@ class PlayerEngineController {
 
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                if (activity.layoutBuffering != null) activity.layoutBuffering.setVisibility(View.GONE);
-                Throwable cause = error.getCause();
-                String msg = cause != null ? cause.getMessage() : error.getMessage();
-
-                if (activity.currentStreamSource != null && "Offline".equals(activity.currentStreamSource.provider)) {
-                    activity.streamRetryAttempts = 0;
-                    String offlineErr = activity.getString(R.string.player_toast_offline_failed, msg != null ? msg : "Unknown");
-                    if (PlayerKeys.isTv()) {
-                        activity.dialogsHelper.showTvStreamErrorDialog(offlineErr);
-                    } else {
-                        Toast.makeText(activity, offlineErr, Toast.LENGTH_LONG).show();
-                    }
-                    return;
-                }
-
-                boolean isBadHttpStatus = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS;
-                boolean isConnectionOrSslError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
-                        || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                        || isBadHttpStatus
-                        || (msg != null && (
-                        msg.contains("Connection reset")
-                        || msg.contains("Failed to connect to")
-                        || msg.contains("SSLHandshakeException")
-                        || msg.contains("SSL handshake aborted")
-                        || msg.contains("I/O error during system call")
-                        || msg.contains("Socket is closed")
-                        || msg.contains("Socket closed")
-                        || msg.contains("Software caused connection abort")
-                        || msg.contains("Broken pipe")
-                ));
-
-                if (activity.player != null && !activity.isFinishing() && isConnectionOrSslError && activity.streamRetryAttempts < 3) {
-                    activity.streamRetryAttempts++;
-                    long currentPos = activity.player.getCurrentPosition();
-
-                    // Failover otomatis antar tier provider jika stream saat ini terblokir/gagal (HTTP 403 langsung failover)
-                    if ((isBadHttpStatus || activity.streamRetryAttempts >= 2) && activity.serverFailoverCount < 3
-                            && activity.currentIndex >= 0 && activity.currentIndex < activity.episodeList.size()) {
-                        activity.serverFailoverCount++;
-                        activity.streamRetryAttempts = 0;
-                        String fallbackServer = "anichan";
-                        if (activity.preferredServer == null || "miruro".equalsIgnoreCase(activity.preferredServer)
-                                || "auto".equalsIgnoreCase(activity.preferredServer)) {
-                            fallbackServer = "hianime";
-                        } else if ("anichan".equalsIgnoreCase(activity.preferredServer)) {
-                            fallbackServer = "otakudesu";
-                        } else if ("otakudesu".equalsIgnoreCase(activity.preferredServer)) {
-                            fallbackServer = "hianimes_se";
-                        }
-                        Toast.makeText(activity, "Koneksi terganggu, beralih ke server alternatif...", Toast.LENGTH_SHORT).show();
-                        activity.playEpisodeWithServer(activity.currentIndex, fallbackServer, currentPos > 0 ? currentPos : -1, false);
-                        return;
-                    }
-
-                    activity.player.prepare();
-                    if (currentPos > 0) {
-                        activity.player.seekTo(currentPos);
-                    }
-                    activity.player.play();
-                    return;
-                }
-
-                // Fallback otomatis ke resolusi lebih rendah jika hardware decoder TV / perangkat gagal memutar 1080p
-                boolean isCodecOrRendererError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
-                        || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
-                        || (msg != null && (msg.contains("Decoder") || msg.contains("MediaCodec") || msg.contains("renderer")));
-                if (activity.player != null && !activity.isFinishing() && isCodecOrRendererError && activity.streamRetryAttempts < 2) {
-                    activity.streamRetryAttempts++;
-                    activity.applyHlsTrackSelection("720p");
-                    activity.player.prepare();
-                    activity.player.play();
-                    Toast.makeText(activity, "Menyesuaikan video ke 720p untuk kompatibilitas perangkat...", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                activity.streamRetryAttempts = 0;
-                String finalMsg = activity.getString(R.string.player_toast_stream_failed, msg);
-                if (PlayerKeys.isTv()) {
-                    activity.dialogsHelper.showTvStreamErrorDialog(finalMsg);
-                } else {
-                    Toast.makeText(activity, finalMsg, Toast.LENGTH_LONG).show();
-                }
+                activity.streamSourceController.handlePlaybackError(error);
             }
         });
 
@@ -582,6 +504,9 @@ class PlayerEngineController {
 
     void releaseOnDestroy() {
         releaseMediaSession(false);
+        if (activity.playerView != null) {
+            activity.playerView.setPlayer(null);
+        }
         if (activity.audioSyncEngine != null) {
             activity.audioSyncEngine.shutdown();
             activity.audioSyncEngine = null;
@@ -590,6 +515,245 @@ class PlayerEngineController {
             activity.player.release();
             activity.player = null;
             forwardingPlayer = null;
+        }
+    }
+
+    void setQualityButtonsText(String label) {
+        if (activity.btnQuality != null) activity.btnQuality.setText(label);
+        if (activity.btnPortraitQuality != null) activity.btnPortraitQuality.setText(label);
+        if (activity.tvTopQuality != null) activity.tvTopQuality.setText(label);
+    }
+
+    int getActiveVideoHeight() {
+        if (activity.player == null) return 0;
+        for (Tracks.Group group : activity.player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (group.isTrackSelected(i)) {
+                    int h = group.getTrackFormat(i).height;
+                    if (h > 0) return h;
+                }
+            }
+        }
+        return 0;
+    }
+
+    List<Integer> getSupportedVideoHeights() {
+        List<Integer> heights = new ArrayList<>();
+        if (activity.player == null) return heights;
+        for (Tracks.Group group : activity.player.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                int h = group.getTrackFormat(i).height;
+                if (h > 0 && !heights.contains(h)) {
+                    heights.add(h);
+                }
+            }
+        }
+        Collections.sort(heights, Collections.reverseOrder());
+        return heights;
+    }
+
+    void syncQualityButtonWithActiveTrack() {
+        if (activity.currentStreamSource != null && activity.currentStreamSource.qualityUrls != null
+                && activity.currentStreamSource.qualityUrls.size() >= 2
+                && activity.currentStreamSource.quality != null && !activity.currentStreamSource.quality.isEmpty()) {
+            setQualityButtonsText(activity.currentStreamSource.quality);
+            return;
+        }
+        int activeH = getActiveVideoHeight();
+        List<Integer> supported = getSupportedVideoHeights();
+        if (supported.size() == 1) {
+            setQualityButtonsText(supported.get(0) + "p");
+        } else if (activeH > 0) {
+            setQualityButtonsText("Auto · " + activeH + "p");
+        } else {
+            setQualityButtonsText("Auto");
+        }
+    }
+
+    private void applyTvLegacyTrackSelection(String quality) {
+        if (activity.player == null) return;
+        if (quality == null || quality.isEmpty()) quality = "auto";
+
+        TrackSelectionParameters.Builder builder =
+                activity.player.getTrackSelectionParameters().buildUpon()
+                        .setPreferredAudioLanguages("ja", "jpn", "jp")
+                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                        .clearVideoSizeConstraints();
+
+        if (!"auto".equalsIgnoreCase(quality)) {
+            int targetH = 1080;
+            if (quality.contains("1080")) {
+                targetH = 1080;
+            } else if (quality.contains("720")) {
+                targetH = 720;
+            } else if (quality.contains("480")) {
+                targetH = 480;
+            } else if (quality.contains("360")) {
+                targetH = 360;
+            }
+
+            Tracks currentTracks = activity.player.getCurrentTracks();
+            TrackGroup targetGroup = null;
+            int targetIndex = -1;
+            int bestDiff = Integer.MAX_VALUE;
+
+            for (Tracks.Group group : currentTracks.getGroups()) {
+                if (group.getType() == C.TRACK_TYPE_VIDEO) {
+                    TrackGroup tg = group.getMediaTrackGroup();
+                    for (int i = 0; i < tg.length; i++) {
+                        Format format = tg.getFormat(i);
+                        int diff = Math.abs(format.height - targetH);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            targetGroup = tg;
+                            targetIndex = i;
+                        }
+                    }
+                }
+            }
+
+            if (targetGroup != null && targetIndex >= 0) {
+                builder.addOverride(new TrackSelectionOverride(targetGroup, targetIndex));
+            } else {
+                int maxH = Integer.MAX_VALUE;
+                int maxW = Integer.MAX_VALUE;
+                if (quality.contains("1080")) {
+                    maxH = 1080; maxW = 1920;
+                } else if (quality.contains("720")) {
+                    maxH = 720; maxW = 1280;
+                } else if (quality.contains("480")) {
+                    maxH = 480; maxW = 854;
+                } else if (quality.contains("360")) {
+                    maxH = 360; maxW = 640;
+                }
+                builder.setMaxVideoSize(maxW, maxH);
+            }
+        } else {
+            int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+            if (screenH <= 768) {
+                builder.setMaxVideoSize(1280, 720);
+            } else {
+                builder.setMaxVideoSize(1920, 1080);
+            }
+        }
+        activity.player.setTrackSelectionParameters(builder.build());
+        activity.layoutController.applyEffectiveResizeMode();
+    }
+
+    void applyHlsTrackSelection(String quality) {
+        if (PlayerKeys.isTv()) {
+            applyTvLegacyTrackSelection(quality);
+            return;
+        }
+        if (activity.player == null) return;
+        if (quality == null || quality.isEmpty()) quality = "auto";
+        lastAppliedQualityKey = quality;
+
+        TrackSelectionParameters.Builder builder =
+                activity.player.getTrackSelectionParameters().buildUpon()
+                        .setPreferredAudioLanguages("ja", "jpn", "jp")
+                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                        .clearVideoSizeConstraints();
+
+        if (!"auto".equalsIgnoreCase(quality)) {
+            int targetH = 1080;
+            if (quality.contains("1080")) {
+                targetH = 1080;
+            } else if (quality.contains("720")) {
+                targetH = 720;
+            } else if (quality.contains("480")) {
+                targetH = 480;
+            } else if (quality.contains("360")) {
+                targetH = 360;
+            } else {
+                try { targetH = Integer.parseInt(quality.replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
+            }
+
+            Tracks currentTracks = activity.player.getCurrentTracks();
+            TrackGroup targetGroup = null;
+            int targetIndex = -1;
+            int bestDiff = Integer.MAX_VALUE;
+            int supportedCount = 0;
+
+            for (Tracks.Group group : currentTracks.getGroups()) {
+                if (group.getType() == C.TRACK_TYPE_VIDEO) {
+                    TrackGroup tg = group.getMediaTrackGroup();
+                    for (int i = 0; i < tg.length; i++) {
+                        if (!group.isTrackSupported(i)) continue;
+                        Format format = tg.getFormat(i);
+                        if (format.height <= 0) continue;
+                        supportedCount++;
+                        int diff = Math.abs(format.height - targetH);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            targetGroup = tg;
+                            targetIndex = i;
+                        }
+                    }
+                }
+            }
+
+            if (targetGroup != null && targetIndex >= 0 && supportedCount > 1) {
+                builder.addOverride(new TrackSelectionOverride(targetGroup, targetIndex));
+                setQualityButtonsText(targetGroup.getFormat(targetIndex).height + "p");
+            } else if (supportedCount == 1 && targetGroup != null) {
+                setQualityButtonsText(targetGroup.getFormat(targetIndex).height + "p");
+            } else {
+                int maxH = targetH > 0 ? targetH : Integer.MAX_VALUE;
+                int maxW = maxH == 1080 ? 1920 : maxH == 720 ? 1280 : maxH == 480 ? 854 : maxH == 360 ? 640 : Integer.MAX_VALUE;
+                builder.setMaxVideoSize(maxW, maxH);
+            }
+        } else {
+            if (PlayerKeys.isTv()) {
+                int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+                if (screenH <= 768) {
+                    builder.setMaxVideoSize(1280, 720);
+                } else {
+                    builder.setMaxVideoSize(1920, 1080);
+                }
+            }
+            syncQualityButtonWithActiveTrack();
+        }
+        activity.player.setTrackSelectionParameters(builder.build());
+        activity.layoutController.applyEffectiveResizeMode();
+    }
+
+    /** Memaksa ExoPlayer beralih ke track audio Jepang jika stream/kontainer menyediakan audio multi-bahasa. */
+    void preferJapaneseAudioTrack(Tracks tracks) {
+        if (activity.player == null || tracks == null) return;
+        TrackGroup jpGroup = null;
+        int jpIndex = -1;
+        boolean hasAnySelectedAudio = false;
+        boolean alreadySelectedJp = false;
+
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            TrackGroup tg = group.getMediaTrackGroup();
+            for (int i = 0; i < tg.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                Format fmt = tg.getFormat(i);
+                boolean isJp = StreamResolver.isJapaneseAudioTrack(fmt.language, fmt.label);
+                if (group.isTrackSelected(i)) {
+                    hasAnySelectedAudio = true;
+                    if (isJp) alreadySelectedJp = true;
+                }
+                if (isJp && jpGroup == null) {
+                    jpGroup = tg;
+                    jpIndex = i;
+                }
+            }
+        }
+        if (jpGroup != null && (!alreadySelectedJp || !hasAnySelectedAudio)) {
+            activity.player.setTrackSelectionParameters(
+                    activity.player.getTrackSelectionParameters().buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .setPreferredAudioLanguages("ja", "jpn", "jp")
+                            .addOverride(new TrackSelectionOverride(jpGroup, jpIndex))
+                            .build()
+            );
         }
     }
 }

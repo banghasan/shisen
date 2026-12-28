@@ -92,8 +92,17 @@ class DetailEpisodeGridController {
     void showEpisodeActionDialog(Episode ep) {
         Anime anime = host.getAnime();
         if (ep == null || anime == null || host.isFinishing() || host.isDestroyed()) return;
-        String dlId = MenatapDatabase.buildDownloadId(anime.slug, ep.number);
-        MenatapDatabase.DownloadRecord rec = MenatapDatabase.getInstance(host).getDownloadById(dlId);
+        final String dlId = MenatapDatabase.buildDownloadId(anime.slug, ep.number);
+        dbIo.execute(() -> {
+            MenatapDatabase.DownloadRecord rec = MenatapDatabase.getInstance(host).getDownloadById(dlId);
+            mainHandler.post(() -> {
+                if (host.isFinishing() || host.isDestroyed()) return;
+                showEpisodeActionDialogWithRecord(anime, ep, dlId, rec);
+            });
+        });
+    }
+
+    private void showEpisodeActionDialogWithRecord(Anime anime, Episode ep, String dlId, MenatapDatabase.DownloadRecord rec) {
 
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();

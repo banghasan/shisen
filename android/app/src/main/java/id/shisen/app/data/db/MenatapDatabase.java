@@ -576,7 +576,9 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     }
 
     public static String buildDownloadId(String slug, int epNumber) {
-        return (slug != null ? slug : "unknown") + "_ep_" + epNumber;
+        String safeSlug = (slug != null && !slug.isEmpty()) ? slug : "unknown";
+        safeSlug = safeSlug.replace("..", "_").replace("/", "_").replace("\\", "_");
+        return safeSlug + "_ep_" + epNumber;
     }
 
     public void upsertDownload(DownloadRecord rec) {

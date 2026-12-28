@@ -63,7 +63,7 @@ class PlayerSubSourceDialogs {
             int epNum = activity.getCurrentEpisodeNumberSafe();
             MenatapDatabase.DownloadRecord dlRec = !slug.isEmpty()
                     ? MenatapDatabase.getInstance(activity).getDownload(slug, epNum) : null;
-            File[] files = activity.resolveOfflineSubtitleFiles(slug, epNum, dlRec != null ? dlRec.subtitlePath : null);
+            File[] files = activity.streamSourceController.resolveOfflineSubtitleFiles(slug, epNum, dlRec != null ? dlRec.subtitlePath : null);
             File aiFile = files[0];
             File idFile = files[1];
             File enFile = files[2];
@@ -246,7 +246,7 @@ class PlayerSubSourceDialogs {
         Runnable onFinished = () -> {
             if (pending.decrementAndGet() == 0) {
                 activity.runOnUiThread(() -> {
-                    if (activity.isFinishing()) return;
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (atResults.isEmpty() && osResults.isEmpty() && kitResults.isEmpty()) {
                         String msg = lastError.length() > 0
                                 ? lastError.toString()
@@ -332,6 +332,7 @@ class PlayerSubSourceDialogs {
 
     private void applyDownloadedCues(String prefix, String filename, List<SubtitleCue> cues) {
         activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed() || activity.subtitleManager == null) return;
             activity.subtitleManager.setCustomCues(cues, prefix + " " + filename);
             Toast.makeText(activity, activity.getString(R.string.player_toast_sub_loaded, cues.size()), Toast.LENGTH_SHORT).show();
         });
@@ -347,7 +348,10 @@ class PlayerSubSourceDialogs {
 
             @Override
             public void onError(String error) {
-                activity.runOnUiThread(() -> Toast.makeText(activity, error, Toast.LENGTH_LONG).show());
+                activity.runOnUiThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    Toast.makeText(activity, error, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -362,7 +366,10 @@ class PlayerSubSourceDialogs {
 
             @Override
             public void onError(String error) {
-                activity.runOnUiThread(() -> Toast.makeText(activity, error, Toast.LENGTH_LONG).show());
+                activity.runOnUiThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    Toast.makeText(activity, error, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -377,7 +384,10 @@ class PlayerSubSourceDialogs {
 
             @Override
             public void onError(String error) {
-                activity.runOnUiThread(() -> Toast.makeText(activity, error, Toast.LENGTH_LONG).show());
+                activity.runOnUiThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    Toast.makeText(activity, error, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -412,6 +422,7 @@ class PlayerSubSourceDialogs {
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setView(dialogView)
                 .create();
+        activity.trackDialog(dialog);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         }
@@ -493,9 +504,13 @@ class PlayerSubSourceDialogs {
             }
         };
 
-        dialog.setOnDismissListener(d -> autoSaveTask.run());
+        final boolean[] cleared = {false};
+        dialog.setOnDismissListener(d -> {
+            if (!cleared[0]) autoSaveTask.run();
+        });
 
         btnSave.setOnClickListener(v -> {
+            cleared[0] = false;
             autoSaveTask.run();
             String newKey = etKey.getText().toString().trim();
             AiSubtitleService.Provider p = !newKey.isEmpty()
@@ -506,6 +521,7 @@ class PlayerSubSourceDialogs {
         });
 
         btnClear.setOnClickListener(v -> {
+            cleared[0] = true;
             AiSubtitleService.clearKey(activity);
             AiSubtitleService.clearCustomPrompt(activity);
             AiSubtitleService.clearModel(activity);
@@ -522,7 +538,7 @@ class PlayerSubSourceDialogs {
         });
 
         btnClose.setOnClickListener(v -> {
-            autoSaveTask.run();
+            if (!cleared[0]) autoSaveTask.run();
             dialog.dismiss();
         });
 

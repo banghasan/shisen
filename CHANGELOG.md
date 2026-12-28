@@ -2,6 +2,18 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.0-beta.3] - 2026-12-28
+
+### Diubah (Modularisasi Gelombang 4)
+- **Perampingan Lanjutan `PlayerActivity` & `MainActivity`:**
+  - `PlayerActivity.java`: Mengekstrak `PlayerStreamSourceController` dan `PlayerHistorySyncHelper` (2.380 → 1.354 baris).
+  - `MainActivity.java`: Mengekstrak `HomeTabModeController` dan `HomeFeedRenderHelper` (1.877 → 1.179 baris).
+
+### Diperbaiki (20 Temuan Audit High → Low)
+- **Home & Detail:** Menjaga `saved_page` saat recreate, menyembunyikan `layoutContextualBar` di tab non-katalog/Musim, menampilkan paginasi Tokusatsu dari tab Jadwal, urutan `rebindOrientationLayout()`, `setEpisodesLoadingVisible` dinamis & `mergeCompletedLocalDownloads()` di `DetailEpisodeLoader`, serta memindahkan query DB sinkron ke background thread.
+- **Player & Subtitle:** Memanggil `subtitleManager.setListener(null)` di `cleanup()` + guard lifecycle, null-check `source`/`source.url` di `PlayerStreamSourceController`, guard `isFinishing() || isDestroyed()` di `PlayerSubSourceDialogs`, `trackDialog` + flag clear AI subtitle, serta `playerView.setPlayer(null)` di `releaseOnDestroy()`.
+- **Download & Update:** Mencegah race cancel vs `StreamResolver` di `EpisodeDownloadManager`, menutup `ExecutorService` & `StandaloneDatabaseProvider` saat migrasi storage, `preparedHelper.release()` di `finally` (`HlsSegmentDownloader`), guard DB sebelum tulis `.vtt`, sanitasi + validasi canonical path subtitle (`MenatapDatabase`, `DownloadStorageHelper`), dan `isActivityAlive` di `AppUpdateManager`.
+
 ## [1.6.0-beta.2] - 2026-12-28
 
 ### Diperbaiki

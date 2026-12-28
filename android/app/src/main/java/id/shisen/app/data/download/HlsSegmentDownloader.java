@@ -148,11 +148,15 @@ final class HlsSegmentDownloader {
                 helper.prepare(new DownloadHelper.Callback() {
                     @Override
                     public void onPrepared(@NonNull DownloadHelper preparedHelper) {
-                        applyExplicitSingleTrackSelection(preparedHelper, params, targetHeight);
-                        DownloadRequest request = preparedHelper.getDownloadRequest(id, null);
-                        Log.d(TAG, "HLS DownloadRequest siap: id=" + id + " targetH=" + targetHeight
-                                + " streamKeys=" + request.streamKeys.size());
-                        preparedHelper.release();
+                        DownloadRequest request;
+                        try {
+                            applyExplicitSingleTrackSelection(preparedHelper, params, targetHeight);
+                            request = preparedHelper.getDownloadRequest(id, null);
+                            Log.d(TAG, "HLS DownloadRequest siap: id=" + id + " targetH=" + targetHeight
+                                    + " streamKeys=" + request.streamKeys.size());
+                        } finally {
+                            preparedHelper.release();
+                        }
                         DownloadService.sendAddDownload(
                                 appContext,
                                 EpisodeDownloadService.class,

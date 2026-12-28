@@ -163,6 +163,9 @@ class HomeSubFilterController {
                 btnClearHistoryAll.setVisibility(isTokuFilterActive() ? View.VISIBLE : View.GONE);
                 updateContextualActionButtonColor();
             } else {
+                if (layoutContextualBar != null) {
+                    layoutContextualBar.setVisibility(View.GONE);
+                }
                 if (btnTokuFilter != null) {
                     btnTokuFilter.setVisibility(View.GONE);
                 }
@@ -303,6 +306,9 @@ class HomeSubFilterController {
                 layoutSubChips.addView(chip);
             }
         } else {
+            if (layoutContextualBar != null) {
+                layoutContextualBar.setVisibility(View.GONE);
+            }
             scrollSubFilters.setVisibility(View.GONE);
         }
 

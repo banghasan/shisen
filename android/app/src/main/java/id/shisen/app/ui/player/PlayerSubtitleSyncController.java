@@ -78,7 +78,8 @@ class PlayerSubtitleSyncController {
             @Override
             public void onSubtitleLoaded(String label, int count) {
                 activity.runOnUiThread(() -> {
-                    if (activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
+                    if (activity.isFinishing() || activity.isDestroyed()
+                            || activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
                     activity.tvSubStatus.setText(activity.getString(R.string.player_sub_status_lines, label, count));
                     String activeLang = activity.subtitleManager.getActiveLanguage();
                     String shortLabel = "id".equalsIgnoreCase(activeLang) ? "Sub: ID"
@@ -93,7 +94,8 @@ class PlayerSubtitleSyncController {
             @Override
             public void onSubtitleLoading(String message) {
                 activity.runOnUiThread(() -> {
-                    if (activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
+                    if (activity.isFinishing() || activity.isDestroyed()
+                            || activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
                     activity.tvSubStatus.setText("Subtitle: " + message);
                     activity.enforceExoSubButtonReady();
                 });
@@ -102,7 +104,8 @@ class PlayerSubtitleSyncController {
             @Override
             public void onSubtitleError(String error) {
                 activity.runOnUiThread(() -> {
-                    if (activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
+                    if (activity.isFinishing() || activity.isDestroyed()
+                            || activity.subtitleManager == null || !activity.subtitleManager.isSubEnabled()) return;
                     activity.tvSubStatus.setText("Sub: " + error);
                     activity.enforceExoSubButtonReady();
                 });
@@ -166,5 +169,8 @@ class PlayerSubtitleSyncController {
     void cleanup() {
         subtitleHandler.removeCallbacksAndMessages(null);
         pendingSubLoadRunnable = null;
+        if (activity.subtitleManager != null) {
+            activity.subtitleManager.setListener(null);
+        }
     }
 }

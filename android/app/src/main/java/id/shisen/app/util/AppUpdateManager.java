@@ -115,7 +115,7 @@ public class AppUpdateManager {
     }
 
     public void checkUpdate(Activity activity, boolean isManual) {
-        if (activity == null || activity.isFinishing()) return;
+        if (!isActivityAlive(activity)) return;
 
         if (isChecking) {
             if (isManual) {
@@ -269,7 +269,7 @@ public class AppUpdateManager {
                                  String latestVer, String notes, String downloadUrl, long sizeBytes, String htmlUrl) {
         isChecking = false;
         mainHandler.post(() -> {
-            if (activity == null || activity.isFinishing()) return;
+            if (!isActivityAlive(activity)) return;
 
             if (errorMsg != null) {
                 if (isManual) {
@@ -287,7 +287,7 @@ public class AppUpdateManager {
     }
 
     private void showUpdateDialog(Activity activity, String latestVer, String notes, String downloadUrl, long sizeBytes, String htmlUrl) {
-        if (activity == null || activity.isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed())) return;
+        if (!isActivityAlive(activity)) return;
 
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -363,7 +363,7 @@ public class AppUpdateManager {
 
     private void startStreamingDownload(Activity activity, String latestVer, String downloadUrl,
                                         long expectedSize, String htmlUrl) {
-        if (activity == null || activity.isFinishing()) return;
+        if (!isActivityAlive(activity)) return;
 
         if (isDownloading) {
             Toast.makeText(activity, R.string.update_toast_in_progress, Toast.LENGTH_SHORT).show();
@@ -558,7 +558,7 @@ public class AppUpdateManager {
                     if (isActivityAlive(activity) && downloadDialog.isShowing()) {
                         downloadDialog.dismiss();
                     }
-                    if (!isDownloadCancelled) {
+                    if (!isDownloadCancelled && isActivityAlive(activity)) {
                         Toast.makeText(activity, activity.getString(R.string.update_toast_failed, e.getMessage()), Toast.LENGTH_LONG).show();
                     }
                 });
@@ -568,7 +568,7 @@ public class AppUpdateManager {
     }
 
     public void installApk(Activity activity, File apkFile) {
-        if (activity == null || activity.isFinishing() || apkFile == null || !apkFile.exists()) {
+        if (!isActivityAlive(activity) || apkFile == null || !apkFile.exists()) {
             return;
         }
 
@@ -619,7 +619,7 @@ public class AppUpdateManager {
     }
 
     public void onInstallPermissionResult(Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
+        if (!isActivityAlive(activity)) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && activity.getPackageManager().canRequestPackageInstalls()) {
             if (pendingApkFile != null && pendingApkFile.exists()) {

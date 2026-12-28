@@ -146,7 +146,7 @@ public class PlayerActivity extends AppCompatActivity {
     ImageButton btnScreenLock;
     View layoutSafetyUnlock;
     LinearLayout layoutBuffering;
-    private ProgressBar pbBuffering;
+    ProgressBar pbBuffering;
     TextView tvBufferingText;
     TextView tvSubtitles;
 
@@ -170,13 +170,15 @@ public class PlayerActivity extends AppCompatActivity {
     final PlayerEpisodePanelController episodePanelController = new PlayerEpisodePanelController(this);
     final PlayerSubtitleSyncController subtitleSyncController = new PlayerSubtitleSyncController(this);
     final PlayerControlsHelper controlsHelper = new PlayerControlsHelper(this);
+    final PlayerStreamSourceController streamSourceController = new PlayerStreamSourceController(this);
+    final PlayerHistorySyncHelper historySyncHelper = new PlayerHistorySyncHelper(this);
 
     // Landscape Top Bar
     LinearLayout layoutTopBar;
     ImageButton btnPlayerBack;
-    private TextView tvPlayerTitle;
+    TextView tvPlayerTitle;
     TextView tvSubStatus;
-    private TextView tvTopQuality;
+    TextView tvTopQuality;
     TextView tvPlayerClock;
     Button btnAspect;
     Button btnQuality;
@@ -186,22 +188,22 @@ public class PlayerActivity extends AppCompatActivity {
     // Portrait Mode Bottom Panel
     LinearLayout layoutPortraitBottom;
     View viewPlayerSeamDivider;
-    private View layoutPortraitHeaderCard;
-    private com.google.android.material.card.MaterialCardView cardPortraitPoster;
-    private com.google.android.material.card.MaterialCardView cardPortraitSynopsis;
+    View layoutPortraitHeaderCard;
+    com.google.android.material.card.MaterialCardView cardPortraitPoster;
+    com.google.android.material.card.MaterialCardView cardPortraitSynopsis;
     private ImageView ivPortraitPoster;
-    private ImageButton btnPortraitBack;
-    private TextView tvPortraitAnimeTitle;
-    private TextView tvPortraitCurrentEp;
+    ImageButton btnPortraitBack;
+    TextView tvPortraitAnimeTitle;
+    TextView tvPortraitCurrentEp;
     private TextView tvPortraitMeta;
     private TextView tvPortraitSynopsis;
-    private TextView tvPortraitSynopsisToggle;
+    TextView tvPortraitSynopsisToggle;
     Button btnPortraitSub;
-    private Button btnPortraitQuality;
+    Button btnPortraitQuality;
     Button btnPortraitSpeed;
-    private Button btnPortraitServer;
-    private Button btnPortraitPip;
-    private Button btnPortraitFullscreen;
+    Button btnPortraitServer;
+    Button btnPortraitPip;
+    Button btnPortraitFullscreen;
     TextView tvPortraitEpCount;
     Button btnPortraitSort;
     RecyclerView rvPortraitEpisodes;
@@ -223,12 +225,6 @@ public class PlayerActivity extends AppCompatActivity {
     Anime anime;
     final List<Episode> episodeList = new ArrayList<>();
     int currentIndex = 0;
-    int streamRetryAttempts = 0;
-    int serverFailoverCount = 0;
-    private int streamLoadSeq = 0;
-    static final ExecutorService dbExecutor = Executors.newSingleThreadExecutor();
-    private long lastHistorySaveTime = 0;
-    private long lastHistorySavePosition = -1;
 
     final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler sleepTimerHandler = new Handler(Looper.getMainLooper());
@@ -263,7 +259,6 @@ public class PlayerActivity extends AppCompatActivity {
     int lastAppliedOrientation = Configuration.ORIENTATION_UNDEFINED;
 
     StreamSource currentStreamSource = null;
-    String lastAppliedQualityKey = "";
     AudioManager audioManager;
 
     // Multi-source Subtitle Manager
@@ -475,11 +470,11 @@ public class PlayerActivity extends AppCompatActivity {
         setupClickListeners();
         layoutController.setupWindowInsets();
         bindPortraitAnimeInfo();
-        applyPlayerTheme();
+        layoutController.applyPlayerTheme();
     }
 
     private void bindPortraitAnimeInfo() {
-        updatePortraitServerButton();
+        streamSourceController.updatePortraitServerButton();
         if (anime == null) return;
         id.shisen.app.data.cache.FeedCache.getInstance(this).hydrateAnime(anime);
         if (ivPortraitPoster != null) {
@@ -551,249 +546,12 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    /** Menyelaraskan seluruh elemen Portrait Video Mode dan overlay HUD video dengan tema aktif. */
-    private void applyPlayerTheme() {
-        int accent = AnimeThemeManager.getPrimaryAccentColor(this);
-        int surface = AnimeThemeManager.getSurfaceColor(this);
-        int border = AnimeThemeManager.getBorderColor(this);
-        int elevated = AnimeThemeManager.getElevatedColor(this);
-        int voidColor = AnimeThemeManager.getVoidColor(this);
-        ColorStateList accentTint = ColorStateList.valueOf(accent);
-        ColorStateList borderTint = ColorStateList.valueOf(border);
-        ColorStateList elevatedTint = ColorStateList.valueOf(elevated);
-
-        boolean sao = AnimeThemeManager.isMobileSaoEnabled();
-        boolean tensura = AnimeThemeManager.isTensuraTheme(this);
-        boolean liquidGlass = AnimeThemeManager.isLiquidGlassTheme(this);
-        boolean aero = AnimeThemeManager.isAeroTheme(this);
-        boolean translucentTheme = tensura || liquidGlass || aero;
-        float d = getResources().getDisplayMetrics().density;
-
-        View playerRoot = findViewById(R.id.layout_player_root);
-        if (playerRoot != null) {
-            playerRoot.setBackground(AnimeThemeManager.createRootCanvasDrawable(this));
-        }
-        if (viewPlayerSeamDivider != null) {
-            viewPlayerSeamDivider.setBackground(new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0x00000000, AnimeThemeManager.withAlpha(accent, 0xCC), 0x00000000}));
-        }
-        if (layoutPortraitBottom != null) {
-            if (sao) {
-                layoutPortraitBottom.setBackground(AnimeThemeManager.createSaoCanvasDrawable(this));
-            } else if (translucentTheme) {
-                layoutPortraitBottom.setBackground(new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{AnimeThemeManager.withAlpha(voidColor, 0x80), AnimeThemeManager.withAlpha(voidColor, 0xE6)}));
-            } else {
-                layoutPortraitBottom.setBackground(new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{surface, voidColor}));
-            }
-        }
-        if (layoutPortraitHeaderCard != null) {
-            int topColor = translucentTheme
-                    ? AnimeThemeManager.withAlpha(surface, liquidGlass ? 0x7A : 0xB8)
-                    : surface;
-            int bottomColor = sao
-                    ? 0x00111317
-                    : (translucentTheme
-                        ? AnimeThemeManager.withAlpha(voidColor, 0x33)
-                        : AnimeThemeManager.withAlpha(voidColor, 0xF2));
-            AnimeThemeManager.applyBackgroundPreservingPadding(
-                    layoutPortraitHeaderCard,
-                    new android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{topColor, bottomColor}));
-        }
-        View portraitHeaderDivider = findViewById(R.id.view_portrait_header_divider);
-        if (portraitHeaderDivider != null) {
-            int midColor = AnimeThemeManager.withAlpha(sao ? accent : border, sao ? 0x80 : 0x99);
-            portraitHeaderDivider.setBackground(new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0x00000000, midColor, 0x00000000}));
-        }
-        if (cardPortraitPoster != null) {
-            cardPortraitPoster.setRadius(AnimeThemeManager.getThemeCornerRadiusDp(this, (liquidGlass || aero) ? 10f : 8f) * d);
-            cardPortraitPoster.setStrokeColor(AnimeThemeManager.withAlpha(accent, 0x4D));
-        }
-        if (cardPortraitSynopsis != null) {
-            AnimeThemeManager.applyThemedCardFrame(cardPortraitSynopsis, this, false);
-        }
-        if (tvPortraitCurrentEp != null) tvPortraitCurrentEp.setTextColor(accent);
-        if (tvPortraitEpCount != null) tvPortraitEpCount.setTextColor(accent);
-        if (tvPortraitSynopsisToggle != null) tvPortraitSynopsisToggle.setTextColor(accent);
-        if (btnPortraitBack != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(
-                    btnPortraitBack, AnimeThemeManager.createFrostedIconButtonDrawable(this));
-        }
-
-        Button[] portraitPills = {btnPortraitSub, btnPortraitQuality, btnPortraitSpeed, btnPortraitServer, btnPortraitPip};
-        for (Button pill : portraitPills) {
-            if (pill instanceof com.google.android.material.button.MaterialButton) {
-                com.google.android.material.button.MaterialButton mb = (com.google.android.material.button.MaterialButton) pill;
-                if (sao) {
-                    mb.setBackgroundTintList(null);
-                    mb.setCornerRadius(0);
-                    mb.setStrokeWidth(0);
-                    mb.setStateListAnimator(null);
-                    AnimeThemeManager.applyBackgroundPreservingPadding(
-                            mb, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false));
-                } else if (liquidGlass || tensura || aero) {
-                    mb.setBackgroundTintList(null);
-                    mb.setCornerRadius((int) (17f * d));
-                    mb.setStrokeWidth(0);
-                    mb.setStateListAnimator(null);
-                    AnimeThemeManager.applyBackgroundPreservingPadding(
-                            mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(this, false, false));
-                } else {
-                    mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(this, 17f) * d));
-                    mb.setBackgroundTintList(elevatedTint);
-                    mb.setStrokeColor(borderTint);
-                }
-                mb.setIconTint(accentTint);
-            }
-        }
-        if (btnPortraitSort instanceof com.google.android.material.button.MaterialButton) {
-            com.google.android.material.button.MaterialButton mb = (com.google.android.material.button.MaterialButton) btnPortraitSort;
-            if (sao) {
-                mb.setBackgroundTintList(null);
-                mb.setCornerRadius(0);
-                mb.setStrokeWidth(0);
-                mb.setStateListAnimator(null);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        mb, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false));
-            } else if (liquidGlass || tensura || aero) {
-                mb.setBackgroundTintList(null);
-                mb.setCornerRadius((int) (17f * d));
-                mb.setStrokeWidth(0);
-                mb.setStateListAnimator(null);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(this, false, false));
-            } else {
-                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(this, 17f) * d));
-                mb.setBackgroundTintList(ColorStateList.valueOf(surface));
-                mb.setStrokeColor(borderTint);
-            }
-        }
-        if (btnPortraitFullscreen instanceof com.google.android.material.button.MaterialButton) {
-            com.google.android.material.button.MaterialButton mb = (com.google.android.material.button.MaterialButton) btnPortraitFullscreen;
-            if (sao) {
-                mb.setBackgroundTintList(null);
-                mb.setCornerRadius(0);
-                mb.setStrokeWidth(0);
-                mb.setStateListAnimator(null);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        mb, id.shisen.app.ui.detail.DetailActivity.ensureTvFocusRing(
-                                this, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false, true), false, 0f));
-            } else if (liquidGlass || tensura || aero) {
-                mb.setBackgroundTintList(null);
-                mb.setCornerRadius((int) (17f * d));
-                mb.setStrokeWidth(0);
-                mb.setStateListAnimator(null);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        mb, AnimeThemeManager.createMobileGlassEpisodeTileDrawable(this, true, false));
-            } else {
-                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(this, 17f) * d));
-                mb.setBackgroundTintList(ColorStateList.valueOf(ColorUtils.blendARGB(voidColor, accent, 0.16f)));
-                mb.setStrokeColor(accentTint);
-            }
-            mb.setIconTint(accentTint);
-            mb.setTextColor(accent);
-        }
-
-        float hudRadius = AnimeThemeManager.getThemeCornerRadiusDp(this, 20f);
-        int hudStroke = sao ? AnimeThemeManager.withAlpha(border, 0x99) : AnimeThemeManager.withAlpha(accent, 0x4D);
-        int hudFill = AnimeThemeManager.withAlpha(sao ? surface : voidColor, sao ? 0xE6 : 0xCC);
-        if (hudHoldSpeed != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(hudHoldSpeed,
-                    AnimeThemeManager.createPillDrawable(this, hudFill, hudStroke, 1f, hudRadius));
-        }
-        if (tvHoldSpeedIcon != null) tvHoldSpeedIcon.setTextColor(accent);
-
-        if (hudOsd != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(hudOsd,
-                    AnimeThemeManager.createPillDrawable(this, hudFill, hudStroke, 1f, hudRadius));
-        }
-        if (tvOsdIcon != null) tvOsdIcon.setTextColor(accent);
-        if (pbOsdBar != null) {
-            pbOsdBar.setProgressTintList(accentTint);
-            pbOsdBar.setProgressBackgroundTintList(borderTint);
-        }
-
-        if (layoutSafetyUnlock != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(layoutSafetyUnlock,
-                    AnimeThemeManager.createPillDrawable(this, hudFill, hudStroke, 1f, hudRadius));
-            if (layoutSafetyUnlock instanceof ViewGroup && ((ViewGroup) layoutSafetyUnlock).getChildCount() > 0) {
-                View first = ((ViewGroup) layoutSafetyUnlock).getChildAt(0);
-                if (first instanceof ImageView) ((ImageView) first).setImageTintList(accentTint);
-            }
-        }
-
-        if (layoutBuffering != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(layoutBuffering,
-                    AnimeThemeManager.createPillDrawable(
-                            this, hudFill, AnimeThemeManager.withAlpha(sao ? border : accent, sao ? 0x99 : 0x33),
-                            1f, AnimeThemeManager.getThemeCornerRadiusDp(this, 16f)));
-        }
-        if (pbBuffering != null) pbBuffering.setIndeterminateTintList(accentTint);
-        if (tvBufferingText != null) tvBufferingText.setTextColor(accent);
-
-        if (tvRippleLeft != null) tvRippleLeft.setBackground(AnimeThemeManager.createRippleSeekDrawable(this, true));
-        if (tvRippleRight != null) tvRippleRight.setBackground(AnimeThemeManager.createRippleSeekDrawable(this, false));
-
-        if (btnSkipOpEd instanceof com.google.android.material.button.MaterialButton) {
-            com.google.android.material.button.MaterialButton mb = (com.google.android.material.button.MaterialButton) btnSkipOpEd;
-            if (sao) {
-                mb.setBackgroundTintList(null);
-                mb.setCornerRadius(0);
-                mb.setStrokeWidth(0);
-                mb.setStateListAnimator(null);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        mb, id.shisen.app.ui.detail.DetailActivity.ensureTvFocusRing(
-                                this, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false, true), false, 0f));
-            } else {
-                mb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(this, 20f) * d));
-                mb.setBackgroundTintList(ColorStateList.valueOf(AnimeThemeManager.withAlpha(voidColor, 0xD9)));
-                mb.setStrokeColor(accentTint);
-            }
-            mb.setIconTint(accentTint);
-            mb.setTextColor(accent);
-        }
-
-        if (btnScreenLock != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(btnScreenLock, AnimeThemeManager.createBadgeFrostDrawable(this));
-        }
-        if (tvTopQuality != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(tvTopQuality, AnimeThemeManager.createBadgeFrostDrawable(this));
-            tvTopQuality.setTextColor(accent);
-        }
-        if (tvPlayerClock != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(tvPlayerClock, AnimeThemeManager.createBadgeFrostDrawable(this));
-        }
-        if (btnPlayerBack != null) {
-            AnimeThemeManager.applyBackgroundPreservingPadding(btnPlayerBack, AnimeThemeManager.createExoButtonDrawable(this, false));
-        }
-    }
-
     static int resolvePortraitPlayerHeightPx(int rootW, int rootH, int displayW, int displayH, int fallbackPx) {
         int portraitWidth = (rootW > 0 && (rootH <= 0 || rootW <= rootH))
                 ? rootW
                 : Math.min(displayW, displayH);
         int playerHeight = (int) (portraitWidth * 9f / 16f);
         return playerHeight > 0 ? playerHeight : fallbackPx;
-    }
-
-    private void updatePortraitServerButton() {
-        if (btnPortraitServer == null) return;
-        String key = preferredServer != null ? preferredServer : "miruro";
-        String label = "miruro".equalsIgnoreCase(key) ? "Miruro"
-                : ("hianimes_se".equalsIgnoreCase(key) ? "HI.SE"
-                : ("hianime".equalsIgnoreCase(key) ? "HiAnime"
-                : ("anichan".equalsIgnoreCase(key) ? "AniChan"
-                : ("otakudesu".equalsIgnoreCase(key) ? "Otakudesu"
-                : key.toUpperCase(Locale.US)))));
-        btnPortraitServer.setText(label);
     }
 
     private void setupClickListeners() {
@@ -942,593 +700,47 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     void playEpisode(int index) {
-        playEpisodeWithServer(index, preferredServer, -1);
-    }
-
-    private void playEpisode(int index, long explicitResumeMs) {
-        playEpisodeWithServer(index, preferredServer, explicitResumeMs);
+        streamSourceController.playEpisode(index);
     }
 
     void playEpisodeWithServer(int index, String server) {
-        serverFailoverCount = 0;
-        streamRetryAttempts = 0;
-        playEpisodeWithServer(index, server, -1);
+        streamSourceController.playEpisodeWithServer(index, server);
     }
 
     private void playEpisodeWithServer(int index, String server, long explicitResumeMs) {
-        playEpisodeWithServer(index, server, explicitResumeMs, true);
+        streamSourceController.playEpisodeWithServer(index, server, explicitResumeMs);
     }
 
     void playEpisodeWithServer(int index, String server, long explicitResumeMs, boolean allowOffline) {
-        if (index < 0 || index >= episodeList.size()) return;
-        currentIndex = index;
-        episodePanelController.updateNextPrevButtons();
-        preferredServer = server != null ? server : "miruro";
-        updatePortraitServerButton();
-        Episode ep = episodeList.get(index);
-
-        String displayTitle = anime.getDisplayTitle();
-        tvPortraitAnimeTitle.setText(displayTitle);
-        tvPlayerTitle.setText(displayTitle + " · Ep " + ep.number);
-        tvPortraitCurrentEp.setText("Episode " + ep.number + " · Menghubungkan (" + preferredServer.toUpperCase() + ")...");
-        episodePanelController.onEpisodePlaying(ep.number, index);
-
-        if (tvBufferingText != null) tvBufferingText.setText(R.string.player_preparing_stream);
-        layoutController.updateBufferingLayoutPosition(isControllerVisible);
-        if (layoutBuffering != null) layoutBuffering.setVisibility(View.VISIBLE);
-        if (btnPortraitSub != null) {
-            if (AppSettings.SUB_LANG_OFF.equalsIgnoreCase(AppSettings.getDefaultSubtitleLang(this))) {
-                btnPortraitSub.setText(R.string.player_sub_off_short);
-                btnPortraitSub.setAlpha(0.6f);
-            } else {
-                btnPortraitSub.setText("Sub: ...");
-                btnPortraitSub.setAlpha(0.85f);
-            }
-        }
-        aniSkipController.resetForNewEpisode();
-
-        if (player != null) {
-            player.stop();
-        }
-
-        // Reset subtitle cues & pending load callback for new episode
-        subtitleSyncController.clearForNewEpisode();
-
-        final int reqSeq = ++streamLoadSeq;
-        if (allowOffline && anime != null && anime.slug != null && !anime.slug.isEmpty()) {
-            id.shisen.app.data.download.EpisodeDownloadManager edm =
-                    id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this);
-            androidx.media3.exoplayer.offline.Download media3Dl =
-                    edm.getCompletedMedia3Download(anime.slug, ep.number);
-            MenatapDatabase.DownloadRecord offlineRec =
-                    MenatapDatabase.getInstance(this).getDownload(anime.slug, ep.number);
-            boolean hasLocalFileUrl = offlineRec != null
-                    && offlineRec.status == MenatapDatabase.DownloadRecord.STATUS_COMPLETED
-                    && isLocalMediaUri(offlineRec.streamUrl);
-            if ((media3Dl != null && media3Dl.request != null && media3Dl.request.uri != null) || hasLocalFileUrl) {
-                String offlineUrl = (offlineRec != null && offlineRec.streamUrl != null && !offlineRec.streamUrl.isEmpty())
-                        ? offlineRec.streamUrl
-                        : media3Dl.request.uri.toString();
-                boolean isHlsOffline = offlineRec != null
-                        ? offlineRec.isHls
-                        : (media3Dl != null && androidx.media3.common.MimeTypes.APPLICATION_M3U8.equals(media3Dl.request.mimeType));
-                Map<String, String> offlineHeaders = offlineRec != null
-                        ? id.shisen.app.data.download.EpisodeDownloadManager.parseHeadersJson(offlineRec.headersJson)
-                        : null;
-                StreamSource offlineSource = buildOfflineStreamSource(offlineUrl, isHlsOffline, offlineHeaders);
-                currentStreamSource = offlineSource;
-                applySavedSyncSettingsForSource(offlineSource);
-                tvPortraitCurrentEp.setText("Episode " + ep.number + " · Offline");
-                tvSubStatus.setText("Offline Cache");
-                startExoPlayback(offlineSource, ep, explicitResumeMs, media3Dl);
-                loadLocalOfflineSubtitleForEpisode(
-                        anime.slug,
-                        ep.number,
-                        offlineRec != null ? offlineRec.subtitlePath : null);
-                return;
-            }
-            if (offlineRec != null && offlineRec.status == MenatapDatabase.DownloadRecord.STATUS_COMPLETED
-                    && !isNetworkConnected()) {
-                if (layoutBuffering != null) layoutBuffering.setVisibility(View.GONE);
-                String offlineErr = getString(R.string.player_toast_offline_failed, "Cache offline tidak ditemukan");
-                if (PlayerKeys.isTv()) {
-                    dialogsHelper.showTvStreamErrorDialog(offlineErr);
-                } else {
-                    Toast.makeText(this, offlineErr, Toast.LENGTH_LONG).show();
-                }
-                return;
-            }
-        }
-        StreamResolver.resolveWithServer(anime, ep, preferredServer, new StreamResolver.Callback() {
-            @Override
-            public void onSuccess(StreamSource source) {
-                runOnUiThread(() -> {
-                    if (reqSeq != streamLoadSeq || isFinishing() || isDestroyed()) return;
-                    currentStreamSource = source;
-                    applySavedSyncSettingsForSource(source);
-                    String audioLabel = "dub".equalsIgnoreCase(source.audioType)
-                            ? " [ENG DUB]"
-                            : ("raw".equalsIgnoreCase(source.audioType) ? " [JP RAW]" : "");
-                    tvPortraitCurrentEp.setText("Episode " + ep.number + " · " + source.server + audioLabel);
-                    tvSubStatus.setText("Server: " + source.server + audioLabel + (source.subtitles.isEmpty() ? " (Hardsub/Ext)" : " (Multi-Sub)"));
-
-                    // Sinkronkan daftar episode lokal dari PlaybackDataHolder jika sudah diperkaya
-                    if (PlaybackDataHolder.hasData()) {
-                        List<Episode> enriched = PlaybackDataHolder.getEpisodes();
-                        if (enriched != null && enriched.size() == episodeList.size()) {
-                            episodeList.clear();
-                            episodeList.addAll(enriched);
-                            episodePanelController.onEpisodesEnriched(ep.number);
-                        }
-                    }
-                    updatePortraitServerButton();
-
-                    startExoPlayback(source, ep, explicitResumeMs);
-
-                    // Beri prioritas throughput 400ms pertama untuk ExoPlayer mengunduh manifest & chunk video awal
-                    // sebelum SubtitleManager memulai pencarian/translasi fansub di background
-                    subtitleSyncController.scheduleDelayedSubtitleLoad(
-                            () -> loadDefaultSubtitle(source.subtitles, getSafeAnimeTitle(), ep.number),
-                            400);
-                });
-            }
-
-            @Override
-            public void onError(Throwable t) {
-                runOnUiThread(() -> {
-                    if (reqSeq != streamLoadSeq || isFinishing() || isDestroyed()) return;
-                    if (layoutBuffering != null) layoutBuffering.setVisibility(View.GONE);
-                    String raw = t.getMessage() != null ? t.getMessage() : "";
-                    String errMsg = raw.contains("CLEARTEXT")
-                            ? "Sumber ini hanya HTTP tanpa enkripsi — diblokir oleh kebijakan keamanan."
-                            : "Gagal memuat stream:\n" + raw;
-                    if (PlayerKeys.isTv()) {
-                        dialogsHelper.showTvStreamErrorDialog(errMsg);
-                    } else {
-                        Toast.makeText(PlayerActivity.this, errMsg, Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-        });
+        streamSourceController.playEpisodeWithServer(index, server, explicitResumeMs, allowOffline);
     }
 
     boolean isCurrentAnimeMovie() {
-        return anime != null && "MOVIE".equalsIgnoreCase(anime.format);
+        return streamSourceController.isCurrentAnimeMovie();
     }
 
     boolean isCurrentRawProvider() {
-        return currentStreamSource != null && ("archive".equalsIgnoreCase(currentStreamSource.provider)
-                || "raw".equalsIgnoreCase(currentStreamSource.audioType));
-    }
-
-    private boolean isTokuplaySource(StreamSource source) {
-        return (source != null && "tokuplay".equalsIgnoreCase(source.provider))
-                || (anime != null && anime.slug != null && anime.slug.startsWith("tokuplay:"));
-    }
-
-    /** Mengembalikan file subtitle lokal {aiFile, idFile, enFile} untuk episode offline. */
-    java.io.File[] resolveOfflineSubtitleFiles(String slug, int epNumber, String dbSubtitlePath) {
-        java.io.File aiFile = null;
-        java.io.File idFile = null;
-        java.io.File enFile = null;
-
-        if (dbSubtitlePath != null && !dbSubtitlePath.isEmpty()) {
-            java.io.File f = new java.io.File(dbSubtitlePath);
-            if (f.isFile()) {
-                String n = f.getName().toLowerCase(Locale.US);
-                if (n.endsWith(".ai.vtt")) aiFile = f;
-                else if (n.endsWith(".en.vtt")) enFile = f;
-                else idFile = f;
-            }
-        }
-        if (slug != null && !slug.isEmpty()) {
-            String dlId = MenatapDatabase.buildDownloadId(slug, epNumber);
-            java.io.File fAi = id.shisen.app.util.DownloadStorageHelper.getSubtitleFile(this, dlId, ".ai.vtt");
-            java.io.File fId = id.shisen.app.util.DownloadStorageHelper.getSubtitleFile(this, dlId, ".vtt");
-            java.io.File fEn = id.shisen.app.util.DownloadStorageHelper.getSubtitleFile(this, dlId, ".en.vtt");
-            if (aiFile == null && fAi.isFile()) aiFile = fAi;
-            if (idFile == null && fId.isFile()) idFile = fId;
-            if (enFile == null && fEn.isFile()) enFile = fEn;
-        }
-        return new java.io.File[]{aiFile, idFile, enFile};
-    }
-
-    private void loadLocalOfflineSubtitleForEpisode(String slug, int epNumber, String dbSubtitlePath) {
-        if (subtitleManager == null) return;
-        String defaultLang = AppSettings.getDefaultSubtitleLang(this);
-        if (AppSettings.SUB_LANG_OFF.equalsIgnoreCase(defaultLang)) {
-            subtitleManager.setSubEnabled(false);
-            if (btnPortraitSub != null) {
-                btnPortraitSub.setText(R.string.player_sub_off_short);
-                btnPortraitSub.setAlpha(0.6f);
-            }
-            if (tvSubStatus != null) {
-                tvSubStatus.setText(R.string.player_sub_off);
-            }
-            return;
-        }
-
-        java.io.File[] files = resolveOfflineSubtitleFiles(slug, epNumber, dbSubtitlePath);
-        java.io.File aiFile = files[0];
-        java.io.File idFile = files[1];
-        java.io.File enFile = files[2];
-
-        java.io.File chosenFile = null;
-        String label = "Bahasa Indonesia [Offline]";
-        String lang = "id";
-        String engine = "custom";
-
-        if (AppSettings.SUB_LANG_EN.equalsIgnoreCase(defaultLang)) {
-            if (enFile != null) {
-                chosenFile = enFile;
-                label = "English (Original · Offline)";
-                lang = "en";
-                engine = "raw";
-            } else if (idFile != null) {
-                chosenFile = idFile;
-            } else if (aiFile != null) {
-                chosenFile = aiFile;
-                label = "Bahasa Indonesia [AI Offline]";
-                engine = "ai";
-            }
-        } else {
-            String aiKey = AiSubtitleService.getKey(this);
-            boolean hasAiKey = aiKey != null && !aiKey.trim().isEmpty();
-            if (hasAiKey && aiFile != null) {
-                chosenFile = aiFile;
-                label = "Bahasa Indonesia [AI Offline]";
-                engine = "ai";
-            } else if (idFile != null) {
-                chosenFile = idFile;
-            } else if (aiFile != null) {
-                chosenFile = aiFile;
-                label = "Bahasa Indonesia [AI Offline]";
-                engine = "ai";
-            } else if (enFile != null) {
-                chosenFile = enFile;
-                label = "English (Original · Offline)";
-                lang = "en";
-                engine = "raw";
-            }
-        }
-
-        if (chosenFile != null) {
-            loadLocalSubtitleFile(chosenFile, label, lang, engine);
-        }
+        return streamSourceController.isCurrentRawProvider();
     }
 
     void loadLocalSubtitleFile(java.io.File f, String label, String lang, String engine) {
-        if (f == null || !f.isFile() || subtitleManager == null) return;
-        subtitleManager.setSubEnabled(true);
-        subtitleManager.setMode(lang, engine);
-        new Thread(() -> {
-            try {
-                byte[] bytes = java.nio.file.Files.readAllBytes(f.toPath());
-                String raw = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
-                List<id.shisen.app.data.subtitle.SubtitleCue> cues =
-                        id.shisen.app.data.subtitle.SubtitleParser.parse(raw);
-                if (!cues.isEmpty()) {
-                    runOnUiThread(() -> {
-                        if (isActivityRunning && subtitleManager != null) {
-                            subtitleManager.setCustomCues(cues, label, lang, engine);
-                        }
-                    });
-                }
-            } catch (Throwable ignored) {}
-        }).start();
-    }
-
-    private void loadDefaultSubtitle(List<SubtitleTrack> subtitles, String title, int episodeNumber) {
-        if (!isActivityRunning || subtitleManager == null) return;
-        // Tokuplay sudah Sub Indo hardsub; bypass SmartSub paksa dan hanya muat softsub jika tersedia
-        if (isTokuplaySource(currentStreamSource)) {
-            if (subtitles != null && !subtitles.isEmpty()) {
-                SubtitleTrack chosen = subtitles.get(0);
-                for (SubtitleTrack st : subtitles) {
-                    if (st != null && st.lang != null && ("id".equalsIgnoreCase(st.lang)
-                            || st.lang.toLowerCase(Locale.US).contains("indo"))) {
-                        chosen = st;
-                        break;
-                    }
-                }
-                subtitleManager.setSubEnabled(true);
-                subtitleManager.setMode(chosen.lang != null ? chosen.lang : "id", "raw");
-                subtitleManager.loadRawTrack(chosen.url, chosen.label, chosen.lang, chosen.referer);
-                return;
-            }
-            subtitleManager.setSubEnabled(false);
-            if (btnPortraitSub != null) {
-                btnPortraitSub.setText(R.string.player_sub_off_short);
-                btnPortraitSub.setAlpha(0.6f);
-            }
-            if (tvSubStatus != null) {
-                tvSubStatus.setText(R.string.player_sub_hardsub_id);
-            }
-            enforceExoSubButtonReady();
-            return;
-        }
-        boolean isMovie = isCurrentAnimeMovie();
-        boolean isRaw = isCurrentRawProvider();
-        subtitleManager.setMovieContext(isMovie);
-        subtitleManager.setRawFallbackContext(isRaw);
-        String defaultLang = AppSettings.getDefaultSubtitleLang(this);
-        if (AppSettings.SUB_LANG_OFF.equalsIgnoreCase(defaultLang)) {
-            subtitleManager.setSubEnabled(false);
-            if (btnPortraitSub != null) {
-                btnPortraitSub.setText(R.string.player_sub_off_short);
-                btnPortraitSub.setAlpha(0.6f);
-            }
-            if (tvSubStatus != null) {
-                tvSubStatus.setText(R.string.player_sub_off);
-            }
-            enforceExoSubButtonReady();
-            return;
-        }
-
-        subtitleManager.setSubEnabled(true);
-        if (AppSettings.SUB_LANG_EN.equals(defaultLang)) {
-            SubtitleTrack enTrack = subtitles != null ? SubtitleTrack.findEnglishTrack(subtitles) : null;
-            if (enTrack != null && SubtitleTrack.isAnyEnglish(enTrack)) {
-                subtitleManager.setMode("en", "raw");
-                subtitleManager.loadRawTrack(enTrack.url, "English (Original)", "en", enTrack.referer);
-                return;
-            }
-            if (isMovie || isRaw) {
-                subtitleManager.loadEnglishOnlineFallback(title, episodeNumber);
-                return;
-            }
-        }
-
-        subtitleManager.setMode("id", "smart_merge");
-        subtitleManager.loadFromTracks(subtitles, title, episodeNumber, false);
+        streamSourceController.loadLocalSubtitleFile(f, label, lang, engine);
     }
 
     public static boolean isLocalMediaUri(String url) {
-        if (url == null) return false;
-        String lower = url.trim().toLowerCase(Locale.US);
-        return lower.startsWith("file://") || lower.startsWith("content://");
+        return PlayerStreamSourceController.isLocalMediaUri(url);
     }
 
     public static StreamSource buildOfflineStreamSource(String offlineUrl, boolean isHlsOffline, Map<String, String> headers) {
-        StreamSource offlineSource = new StreamSource(offlineUrl, "Offline", "Offline", isHlsOffline);
-        offlineSource.provider = "Offline";
-        if (headers != null && !headers.isEmpty()) {
-            offlineSource.headers = headers;
-        }
-        // Pertahankan provider="Offline" agar seluruh jalur pemutaran offline tetap aktif;
-        // tandai audioType="raw" untuk archive.org agar fallback subtitle raw tetap dikenali.
-        if (offlineUrl != null && offlineUrl.contains("archive.org")) {
-            offlineSource.audioType = "raw";
-        }
-        return offlineSource;
-    }
-
-    private boolean isNetworkConnected() {
-        try {
-            android.net.ConnectivityManager cm =
-                    (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return true;
-            android.net.Network active = cm.getActiveNetwork();
-            if (active == null) return false;
-            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
-        } catch (Throwable ignored) {
-            return true;
-        }
-    }
-
-    private void startExoPlayback(StreamSource source, Episode ep) {
-        startExoPlayback(source, ep, -1, null);
-    }
-
-    void startExoPlayback(StreamSource source, Episode ep, long explicitResumeMs) {
-        startExoPlayback(source, ep, explicitResumeMs, null);
-    }
-
-    private void startExoPlayback(StreamSource source, Episode ep, long explicitResumeMs,
-                                  androidx.media3.exoplayer.offline.Download preloadedDownload) {
-        if (player == null) return;
-
-        boolean isLocalUri = isLocalMediaUri(source != null ? source.url : null);
-        boolean isOfflinePlayback = isLocalUri || (source != null && "Offline".equals(source.provider));
-        androidx.media3.exoplayer.offline.Download completedDl = preloadedDownload;
-        if (completedDl == null && isOfflinePlayback && !isLocalUri && anime != null && ep != null) {
-            completedDl = id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this)
-                    .getCompletedMedia3Download(anime.slug, ep.number);
-        }
-
-        DefaultMediaSourceFactory msFactory;
-        if (isLocalUri) {
-            msFactory = new DefaultMediaSourceFactory(
-                    new androidx.media3.datasource.DefaultDataSource.Factory(this));
-        } else if (completedDl != null) {
-            androidx.media3.datasource.cache.CacheDataSource.Factory cacheDataSourceFactory =
-                    new androidx.media3.datasource.cache.CacheDataSource.Factory()
-                            .setCache(id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).getCache())
-                            .setCacheWriteDataSinkFactory(null)
-                            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_BLOCK_ON_CACHE);
-            msFactory = new DefaultMediaSourceFactory(cacheDataSourceFactory);
-        } else {
-            Map<String, String> headers = new HashMap<>();
-            headers.put("User-Agent", HttpClientProvider.USER_AGENT);
-            if (source != null && source.headers != null) {
-                for (Map.Entry<String, String> entry : source.headers.entrySet()) {
-                    String k = entry.getKey();
-                    String v = entry.getValue();
-                    if (k == null || v == null || v.isEmpty()) continue;
-                    if ("user-agent".equalsIgnoreCase(k)) {
-                        headers.put("User-Agent", v);
-                    } else if ("referer".equalsIgnoreCase(k)) {
-                        headers.put("Referer", v);
-                    } else if ("origin".equalsIgnoreCase(k)) {
-                        headers.put("Origin", v);
-                    } else {
-                        headers.put(k, v);
-                    }
-                }
-            }
-
-            String host = "";
-            try {
-                if (source != null && source.url != null) {
-                    Uri u = Uri.parse(source.url);
-                    host = u.getHost() != null ? u.getHost().toLowerCase(Locale.US) : "";
-                }
-            } catch (Exception ignored) {}
-
-            boolean isTokuplay = isTokuplaySource(source);
-            String referer = headers.get("Referer");
-            if ((referer == null || referer.isEmpty()) && source != null && source.url != null) {
-                referer = isTokuplay
-                        ? "https://tokuplay.xyz/"
-                        : NetworkConfig.resolveAppropriateReferer(host, source.provider, source.url);
-                headers.put("Referer", referer);
-            }
-            boolean isMiruroSource = source != null && source.provider != null
-                    && source.provider.toLowerCase(Locale.US).startsWith("miruro");
-            if (!isMiruroSource && referer != null && (!headers.containsKey("Origin") || headers.get("Origin") == null || headers.get("Origin").isEmpty())) {
-                String origin = referer.endsWith("/") ? referer.substring(0, referer.length() - 1) : referer;
-                headers.put("Origin", origin);
-            }
-
-            DefaultBandwidthMeter bandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(this);
-            OkHttpClient okClient = HttpClientProvider.getClient();
-            OkHttpDataSource.Factory okHttpFactory = new OkHttpDataSource.Factory(okClient)
-                    .setUserAgent(headers.get("User-Agent"))
-                    .setDefaultRequestProperties(headers)
-                    .setTransferListener(bandwidthMeter);
-
-            androidx.media3.datasource.cache.CacheDataSource.Factory cacheDataSourceFactory =
-                    new androidx.media3.datasource.cache.CacheDataSource.Factory()
-                            .setCache(id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).getCache())
-                            .setCacheWriteDataSinkFactory(null)
-                            .setUpstreamDataSourceFactory(okHttpFactory);
-            msFactory = new DefaultMediaSourceFactory(cacheDataSourceFactory);
-        }
-
-        MediaItem.Builder mediaItemBuilder;
-        if (completedDl != null) {
-            mediaItemBuilder = completedDl.request.toMediaItem().buildUpon();
-            if ((completedDl.request.mimeType == null || completedDl.request.mimeType.isEmpty())
-                    && source != null && source.isHls) {
-                mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
-            }
-        } else {
-            mediaItemBuilder = new MediaItem.Builder().setUri(Uri.parse(source.url));
-            if (source != null && source.isHls) {
-                mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
-            }
-        }
-
-        MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder();
-        if (ep != null) {
-            metaBuilder.setTitle(ep.title != null && !ep.title.isEmpty() ? ep.title : "Episode " + ep.number);
-        }
-        if (anime != null) {
-            metaBuilder.setArtist(anime.getDisplayTitle());
-            if (!isOfflinePlayback && anime.poster != null && !anime.poster.isEmpty()) {
-                metaBuilder.setArtworkUri(Uri.parse(anime.poster));
-            }
-        }
-        mediaItemBuilder.setMediaMetadata(metaBuilder.build());
-
-        long seekTargetMs = 0;
-        boolean shouldPromptResume = false;
-        MenatapDatabase.PlaybackProgress resumeProg = null;
-
-        if (explicitResumeMs >= 0) {
-            seekTargetMs = explicitResumeMs;
-        } else if (anime != null && ep != null) {
-            MenatapDatabase.PlaybackProgress prog = MenatapDatabase.getInstance(this).getEpisodeProgress(anime.slug, ep.number);
-            if (prog != null && prog.shouldResume()) {
-                shouldPromptResume = true;
-                resumeProg = prog;
-            }
-        }
-
-        MediaItem mediaItem = mediaItemBuilder.build();
-        lastAppliedQualityKey = "";
-        player.setTrackSelectionParameters(
-                player.getTrackSelectionParameters().buildUpon()
-                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO)
-                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO)
-                        .clearVideoSizeConstraints()
-                        .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, isOfflinePlayback)
-                        .setPreferredAudioLanguages("ja", "jpn", "jp")
-                        .build()
-        );
-        player.setMediaSource(msFactory.createMediaSource(mediaItem));
-        player.setPlaybackParameters(new PlaybackParameters(currentSpeed));
-        player.prepare();
-
-        String savedQuality = getSharedPreferences("menatap_player_prefs", Context.MODE_PRIVATE)
-                .getString("pref_quality", "auto");
-        if (isOfflinePlayback) {
-            setQualityButtonsText("Offline");
-        } else if (!PlayerKeys.isTv() && source != null && source.qualityUrls != null && source.qualityUrls.size() >= 2
-                && source.quality != null && !source.quality.isEmpty()) {
-            setQualityButtonsText(source.quality);
-        } else if (savedQuality != null && !"auto".equalsIgnoreCase(savedQuality)) {
-            String qUpper = savedQuality.toUpperCase(Locale.US);
-            setQualityButtonsText(qUpper.contains("P") ? qUpper : qUpper + "p");
-        } else {
-            setQualityButtonsText("Auto");
-        }
-        if (!isOfflinePlayback) {
-            applyHlsTrackSelection(savedQuality);
-        }
-
-        if (shouldPromptResume && resumeProg != null) {
-            dialogsHelper.showResumeConfirmationDialog(resumeProg.progressMs, resumeProg.getFormattedTime(), ep.number);
-        } else {
-            if (seekTargetMs > 0) {
-                player.seekTo(seekTargetMs);
-            }
-            player.play();
-        }
-
-        // Init Skip Times from StreamSource (Intro/Outro tagging)
-        aniSkipController.loadSkipTimes(source, ep, isOfflinePlayback, isTokuplaySource(source));
+        return PlayerStreamSourceController.buildOfflineStreamSource(offlineUrl, isHlsOffline, headers);
     }
 
     void saveCurrentPlayback() {
-        saveCurrentPlayback(false);
+        historySyncHelper.saveCurrentPlayback();
     }
 
     void saveCurrentPlayback(boolean force) {
-        try {
-            if (player == null || anime == null || episodeList.isEmpty() || currentIndex >= episodeList.size()) return;
-            Episode ep = episodeList.get(currentIndex);
-            final long pos = player.getCurrentPosition();
-            long durVal = player.getDuration();
-            if (durVal <= 0) durVal = 1;
-            final long dur = durVal;
-
-            PlaybackDataHolder.setPositionMs(pos);
-
-            long now = System.currentTimeMillis();
-            // Debounce disk SQLite writes: write at most once every 10s unless forced (e.g. pause/stop/episode change)
-            if (!force && (now - lastHistorySaveTime < 10000) && Math.abs(pos - lastHistorySavePosition) < 10000) {
-                return;
-            }
-            lastHistorySaveTime = now;
-            lastHistorySavePosition = pos;
-
-            final String slug = anime.slug;
-            final String title = anime.getDisplayTitle();
-            final String poster = anime.poster;
-            final int epNum = ep.number;
-            dbExecutor.execute(() -> {
-                try {
-                    MenatapDatabase.getInstance(getApplicationContext()).saveHistory(slug, title, poster, epNum, pos, dur);
-                } catch (Throwable ignored) {}
-            });
-
-            if (!ep.isWatched) {
-                ep.isWatched = true;
-            }
-            episodePanelController.updateEpisodeProgress(epNum, pos, dur);
-        } catch (Throwable ignored) {}
+        historySyncHelper.saveCurrentPlayback(force);
     }
 
     public int getNextEpisodeIndex() {
@@ -1573,241 +785,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     void setQualityButtonsText(String label) {
-        if (btnQuality != null) btnQuality.setText(label);
-        if (btnPortraitQuality != null) btnPortraitQuality.setText(label);
-        if (tvTopQuality != null) tvTopQuality.setText(label);
-    }
-
-    int getActiveVideoHeight() {
-        if (player == null) return 0;
-        for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
-            if (group.getType() != androidx.media3.common.C.TRACK_TYPE_VIDEO) continue;
-            for (int i = 0; i < group.length; i++) {
-                if (group.isTrackSelected(i)) {
-                    int h = group.getTrackFormat(i).height;
-                    if (h > 0) return h;
-                }
-            }
-        }
-        return 0;
-    }
-
-    List<Integer> getSupportedVideoHeights() {
-        List<Integer> heights = new ArrayList<>();
-        if (player == null) return heights;
-        for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
-            if (group.getType() != androidx.media3.common.C.TRACK_TYPE_VIDEO) continue;
-            for (int i = 0; i < group.length; i++) {
-                if (!group.isTrackSupported(i)) continue;
-                int h = group.getTrackFormat(i).height;
-                if (h > 0 && !heights.contains(h)) {
-                    heights.add(h);
-                }
-            }
-        }
-        Collections.sort(heights, Collections.reverseOrder());
-        return heights;
-    }
-
-    void syncQualityButtonWithActiveTrack() {
-        if (currentStreamSource != null && currentStreamSource.qualityUrls != null
-                && currentStreamSource.qualityUrls.size() >= 2
-                && currentStreamSource.quality != null && !currentStreamSource.quality.isEmpty()) {
-            setQualityButtonsText(currentStreamSource.quality);
-            return;
-        }
-        int activeH = getActiveVideoHeight();
-        List<Integer> supported = getSupportedVideoHeights();
-        if (supported.size() == 1) {
-            setQualityButtonsText(supported.get(0) + "p");
-        } else if (activeH > 0) {
-            setQualityButtonsText("Auto · " + activeH + "p");
-        } else {
-            setQualityButtonsText("Auto");
-        }
-    }
-
-    private void applyTvLegacyTrackSelection(String quality) {
-        if (player == null) return;
-        if (quality == null || quality.isEmpty()) quality = "auto";
-
-        androidx.media3.common.TrackSelectionParameters.Builder builder =
-                player.getTrackSelectionParameters().buildUpon()
-                        .setPreferredAudioLanguages("ja", "jpn", "jp")
-                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO)
-                        .clearVideoSizeConstraints();
-
-        if (!"auto".equalsIgnoreCase(quality)) {
-            int targetH = 1080;
-            if (quality.contains("1080")) {
-                targetH = 1080;
-            } else if (quality.contains("720")) {
-                targetH = 720;
-            } else if (quality.contains("480")) {
-                targetH = 480;
-            } else if (quality.contains("360")) {
-                targetH = 360;
-            }
-
-            androidx.media3.common.Tracks currentTracks = player.getCurrentTracks();
-            androidx.media3.common.TrackGroup targetGroup = null;
-            int targetIndex = -1;
-            int bestDiff = Integer.MAX_VALUE;
-
-            for (androidx.media3.common.Tracks.Group group : currentTracks.getGroups()) {
-                if (group.getType() == androidx.media3.common.C.TRACK_TYPE_VIDEO) {
-                    androidx.media3.common.TrackGroup tg = group.getMediaTrackGroup();
-                    for (int i = 0; i < tg.length; i++) {
-                        androidx.media3.common.Format format = tg.getFormat(i);
-                        int diff = Math.abs(format.height - targetH);
-                        if (diff < bestDiff) {
-                            bestDiff = diff;
-                            targetGroup = tg;
-                            targetIndex = i;
-                        }
-                    }
-                }
-            }
-
-            if (targetGroup != null && targetIndex >= 0) {
-                builder.addOverride(new androidx.media3.common.TrackSelectionOverride(targetGroup, targetIndex));
-            } else {
-                int maxH = Integer.MAX_VALUE;
-                int maxW = Integer.MAX_VALUE;
-                if (quality.contains("1080")) {
-                    maxH = 1080; maxW = 1920;
-                } else if (quality.contains("720")) {
-                    maxH = 720; maxW = 1280;
-                } else if (quality.contains("480")) {
-                    maxH = 480; maxW = 854;
-                } else if (quality.contains("360")) {
-                    maxH = 360; maxW = 640;
-                }
-                builder.setMaxVideoSize(maxW, maxH);
-            }
-        } else {
-            int screenH = getResources().getDisplayMetrics().heightPixels;
-            if (screenH <= 768) {
-                builder.setMaxVideoSize(1280, 720);
-            } else {
-                builder.setMaxVideoSize(1920, 1080);
-            }
-        }
-        player.setTrackSelectionParameters(builder.build());
-        layoutController.applyEffectiveResizeMode();
-    }
-
-    void applyHlsTrackSelection(String quality) {
-        if (PlayerKeys.isTv()) {
-            applyTvLegacyTrackSelection(quality);
-            return;
-        }
-        if (player == null) return;
-        if (quality == null || quality.isEmpty()) quality = "auto";
-        lastAppliedQualityKey = quality;
-
-        androidx.media3.common.TrackSelectionParameters.Builder builder =
-                player.getTrackSelectionParameters().buildUpon()
-                        .setPreferredAudioLanguages("ja", "jpn", "jp")
-                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO)
-                        .clearVideoSizeConstraints();
-
-        if (!"auto".equalsIgnoreCase(quality)) {
-            int targetH = 1080;
-            if (quality.contains("1080")) {
-                targetH = 1080;
-            } else if (quality.contains("720")) {
-                targetH = 720;
-            } else if (quality.contains("480")) {
-                targetH = 480;
-            } else if (quality.contains("360")) {
-                targetH = 360;
-            } else {
-                try { targetH = Integer.parseInt(quality.replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
-            }
-
-            androidx.media3.common.Tracks currentTracks = player.getCurrentTracks();
-            androidx.media3.common.TrackGroup targetGroup = null;
-            int targetIndex = -1;
-            int bestDiff = Integer.MAX_VALUE;
-            int supportedCount = 0;
-
-            for (androidx.media3.common.Tracks.Group group : currentTracks.getGroups()) {
-                if (group.getType() == androidx.media3.common.C.TRACK_TYPE_VIDEO) {
-                    androidx.media3.common.TrackGroup tg = group.getMediaTrackGroup();
-                    for (int i = 0; i < tg.length; i++) {
-                        if (!group.isTrackSupported(i)) continue;
-                        androidx.media3.common.Format format = tg.getFormat(i);
-                        if (format.height <= 0) continue;
-                        supportedCount++;
-                        int diff = Math.abs(format.height - targetH);
-                        if (diff < bestDiff) {
-                            bestDiff = diff;
-                            targetGroup = tg;
-                            targetIndex = i;
-                        }
-                    }
-                }
-            }
-
-            if (targetGroup != null && targetIndex >= 0 && supportedCount > 1) {
-                builder.addOverride(new androidx.media3.common.TrackSelectionOverride(targetGroup, targetIndex));
-                setQualityButtonsText(targetGroup.getFormat(targetIndex).height + "p");
-            } else if (supportedCount == 1 && targetGroup != null) {
-                setQualityButtonsText(targetGroup.getFormat(targetIndex).height + "p");
-            } else {
-                int maxH = targetH > 0 ? targetH : Integer.MAX_VALUE;
-                int maxW = maxH == 1080 ? 1920 : maxH == 720 ? 1280 : maxH == 480 ? 854 : maxH == 360 ? 640 : Integer.MAX_VALUE;
-                builder.setMaxVideoSize(maxW, maxH);
-            }
-        } else {
-            if (PlayerKeys.isTv()) {
-                int screenH = getResources().getDisplayMetrics().heightPixels;
-                if (screenH <= 768) {
-                    builder.setMaxVideoSize(1280, 720);
-                } else {
-                    builder.setMaxVideoSize(1920, 1080);
-                }
-            }
-            syncQualityButtonWithActiveTrack();
-        }
-        player.setTrackSelectionParameters(builder.build());
-        layoutController.applyEffectiveResizeMode();
-    }
-    /** Memaksa ExoPlayer beralih ke track audio Jepang jika stream/kontainer menyediakan audio multi-bahasa. */
-    void preferJapaneseAudioTrack(androidx.media3.common.Tracks tracks) {
-        if (player == null || tracks == null) return;
-        androidx.media3.common.TrackGroup jpGroup = null;
-        int jpIndex = -1;
-        boolean hasAnySelectedAudio = false;
-        boolean alreadySelectedJp = false;
-
-        for (androidx.media3.common.Tracks.Group group : tracks.getGroups()) {
-            if (group.getType() != androidx.media3.common.C.TRACK_TYPE_AUDIO) continue;
-            androidx.media3.common.TrackGroup tg = group.getMediaTrackGroup();
-            for (int i = 0; i < tg.length; i++) {
-                if (!group.isTrackSupported(i)) continue;
-                androidx.media3.common.Format fmt = tg.getFormat(i);
-                boolean isJp = StreamResolver.isJapaneseAudioTrack(fmt.language, fmt.label);
-                if (group.isTrackSelected(i)) {
-                    hasAnySelectedAudio = true;
-                    if (isJp) alreadySelectedJp = true;
-                }
-                if (isJp && jpGroup == null) {
-                    jpGroup = tg;
-                    jpIndex = i;
-                }
-            }
-        }
-        if (jpGroup != null && (!alreadySelectedJp || !hasAnySelectedAudio)) {
-            player.setTrackSelectionParameters(
-                    player.getTrackSelectionParameters().buildUpon()
-                            .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO)
-                            .setPreferredAudioLanguages("ja", "jpn", "jp")
-                            .addOverride(new androidx.media3.common.TrackSelectionOverride(jpGroup, jpIndex))
-                            .build()
-            );
-        }
+        engineController.setQualityButtonsText(label);
     }
 
     // --- SUBTITLE ENGINE MULTI-SOURCE & DIALOGS (Tatap OG Parity) ---
@@ -1824,10 +802,6 @@ public class PlayerActivity extends AppCompatActivity {
         if (anime == null) return "";
         String displayTitle = anime.getDisplayTitle("");
         return displayTitle != null ? displayTitle.trim() : "";
-    }
-
-    private SubtitleTrack findEnglishTrack(List<SubtitleTrack> tracks) {
-        return SubtitleTrack.findEnglishTrack(tracks);
     }
 
     void openSubtitleFilePicker() {
@@ -1873,16 +847,23 @@ public class PlayerActivity extends AppCompatActivity {
 
                 List<SubtitleCue> cues = SubtitleParser.parse(sb.toString());
                 if (cues.isEmpty()) {
-                    runOnUiThread(() -> Toast.makeText(this, R.string.player_toast_sub_empty, Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, R.string.player_toast_sub_empty, Toast.LENGTH_LONG).show();
+                    });
                     return;
                 }
 
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || subtitleManager == null) return;
                     subtitleManager.setCustomCues(cues, "Subtitle Lokal");
                     Toast.makeText(this, getString(R.string.player_toast_sub_loaded, cues.size()), Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Gagal memuat berkas subtitle: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Gagal memuat berkas subtitle: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
             }
         }).start();
     }
@@ -1925,7 +906,7 @@ public class PlayerActivity extends AppCompatActivity {
         return source.server != null ? source.server : "";
     }
 
-    private void applySavedSyncSettingsForSource(StreamSource source) {
+    void applySavedSyncSettingsForSource(StreamSource source) {
         if (subtitleManager == null) return;
         String slug = anime != null ? anime.slug : "";
         String prov = resolveSyncProviderKey(source);
