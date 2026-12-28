@@ -103,12 +103,13 @@ public class DetailActivity extends AppCompatActivity {
     private final List<Episode> allEpisodeList = new ArrayList<>();
     private HorizontalScrollView scrollEpisodeRanges;
     private LinearLayout layoutEpisodeRanges;
-    private int selectedRangeIndex = 0;
-    private static final int RANGE_CHUNK_SIZE = 100;
     private static final java.util.concurrent.ExecutorService DETAIL_DB_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final DetailEpisodeLoader episodeLoader = new DetailEpisodeLoader(this, mainHandler);
+    private final DetailHeaderBinder headerBinder = new DetailHeaderBinder(this, mainHandler);
+    private final DetailEpisodeGridController episodeGridController =
+            new DetailEpisodeGridController(this, mainHandler, DETAIL_DB_IO);
     private int lastWatchedEp = 0;
     private int lastAppliedThemeVersion = -1;
     private int dbRefreshSeq = 0;
@@ -116,9 +117,6 @@ public class DetailActivity extends AppCompatActivity {
     private boolean isSynopsisExpanded = false;
     private boolean pendingAutoPlay = false;
     private AniListClient.RelationsResult cachedRelationsResult;
-    private String lastSynopsisSource = null;
-    private String lastSynopsisTargetLang = null;
-    private int synopsisBindSeq = 0;
     private boolean enterTransitionStarted = false;
 
     private void startPostponedEnterTransitionOnce() {
@@ -231,12 +229,7 @@ public class DetailActivity extends AppCompatActivity {
         }
         refreshDetailDbStatesAsync();
         id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).addListener(downloadListener);
-        if (lastSynopsisSource != null && !lastSynopsisSource.isEmpty()) {
-            String activeTarget = GtxTranslator.toGtxTargetLang(LocaleHelper.getLanguage(this));
-            if (!activeTarget.equals(lastSynopsisTargetLang)) {
-                bindSynopsis(lastSynopsisSource);
-            }
-        }
+        headerBinder.retranslateSynopsisIfNeeded();
         restoreFallbackFocus();
     }
 
@@ -354,7 +347,7 @@ public class DetailActivity extends AppCompatActivity {
                         } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
                             if (scrollEpisodeRanges != null && scrollEpisodeRanges.getVisibility() == View.VISIBLE
                                     && layoutEpisodeRanges != null && layoutEpisodeRanges.getChildCount() > 0) {
-                                View activeTab = layoutEpisodeRanges.getChildAt(selectedRangeIndex);
+                                View activeTab = layoutEpisodeRanges.getChildAt(episodeGridController.getSelectedRangeIndex());
                                 if (activeTab == null) activeTab = layoutEpisodeRanges.getChildAt(0);
                                 if (activeTab != null && activeTab.requestFocus()) return true;
                             }
@@ -399,7 +392,7 @@ public class DetailActivity extends AppCompatActivity {
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
                     if (scrollEpisodeRanges != null && scrollEpisodeRanges.getVisibility() == View.VISIBLE
                             && layoutEpisodeRanges != null && layoutEpisodeRanges.getChildCount() > 0) {
-                        View activeTab = layoutEpisodeRanges.getChildAt(selectedRangeIndex);
+                        View activeTab = layoutEpisodeRanges.getChildAt(episodeGridController.getSelectedRangeIndex());
                         if (activeTab == null) activeTab = layoutEpisodeRanges.getChildAt(0);
                         if (activeTab != null && activeTab.requestFocus()) {
                             return true;
@@ -595,14 +588,7 @@ public class DetailActivity extends AppCompatActivity {
             AnimeThemeManager.applyBackgroundPreservingPadding(
                     btnBatchDownload, ensureTvFocusRing(this, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false, true), false, 15f));
         }
-        if (layoutEpisodeRanges != null) {
-            for (int i = 0; i < layoutEpisodeRanges.getChildCount(); i++) {
-                View child = layoutEpisodeRanges.getChildAt(i);
-                if (child instanceof TextView) {
-                    updateTabVisualState((TextView) child, child.isSelected());
-                }
-            }
-        }
+        episodeGridController.refreshTabTheme(layoutEpisodeRanges);
         if (episodeAdapter != null) episodeAdapter.notifyDataSetChanged();
         if (seasonsAdapter != null) seasonsAdapter.notifyDataSetChanged();
         if (moviesAdapter != null) moviesAdapter.notifyDataSetChanged();
@@ -682,308 +668,17 @@ public class DetailActivity extends AppCompatActivity {
     }
 
     private void bindAnimeData() {
-        // 1. Character Cover Poster: Prioritas mutlak poster resmi yang memfokuskan visual pada karakter anime terkait
-        String characterCoverUrl = (anime.poster != null && !anime.poster.isEmpty() && !"null".equalsIgnoreCase(anime.poster))
-                ? anime.poster : anime.banner;
-        if (ivPoster != null && characterCoverUrl != null) {
-            ImageLoader.load(characterCoverUrl, ivPoster);
-        }
-
-        // 2. Ambient Backdrop: Gunakan banner lanskap bila ada, atau fallback ke poster karakter dengan efek ambient
-        String backdropUrl = (anime.banner != null && !anime.banner.isEmpty() && !"null".equalsIgnoreCase(anime.banner))
-                ? anime.banner : characterCoverUrl;
-        if (ivBackdrop != null && backdropUrl != null) {
-            ImageLoader.load(backdropUrl, ivBackdrop);
-        }
-
-        // 3. Judul Utama (Romaji)
-        String safeTitle = anime.getDisplayTitle();
-        tvTitle.setText(safeTitle);
-
-        // 4. Subjudul English & Judul Asli Jepang (Kanji/Katakana)
-        StringBuilder subTitle = new StringBuilder();
-        String engSub = anime.getSecondaryEnglishTitle();
-        if (!engSub.isEmpty()) {
-            subTitle.append(engSub);
-        }
-        if (anime.nativeTitle != null && !anime.nativeTitle.isEmpty() && !"null".equalsIgnoreCase(anime.nativeTitle)) {
-            if (subTitle.length() > 0) subTitle.append(" • ");
-            subTitle.append(anime.nativeTitle);
-        }
-
-        if (subTitle.length() > 0) {
-            tvRomaji.setText(subTitle.toString());
-            tvRomaji.setVisibility(View.VISIBLE);
-        } else {
-            tvRomaji.setVisibility(View.GONE);
-        }
-
-        StringBuilder meta = new StringBuilder();
-        if (anime.season != null && !anime.season.isEmpty() && !"null".equalsIgnoreCase(anime.season)) {
-            meta.append(AnimeAdapter.getLocalizedSeasonName(this, anime.season)).append(" ");
-            if (anime.year > 0) meta.append(anime.year).append(" · ");
-        } else if (anime.year > 0) {
-            meta.append(anime.year).append(" · ");
-        }
-
-        meta.append(anime.format != null ? anime.format : "TV");
-
-        boolean isNotYet = "NOT_YET_RELEASED".equalsIgnoreCase(anime.status) ||
-                (("RELEASING".equalsIgnoreCase(anime.status) || "AIRING".equalsIgnoreCase(anime.status)) && anime.nextAiringEpisode == 1 && anime.airedEpisodesCount == 0);
-
-        if (anime.airedEpisodesCount > 0) {
-            meta.append(" · ").append(getString(R.string.detail_aired_format, anime.airedEpisodesCount));
-            if (anime.episodesCount > 0) {
-                meta.append(" ").append(getString(R.string.detail_total_format, anime.episodesCount));
-            }
-        } else if (isNotYet) {
-            meta.append(" · ").append(getString(R.string.detail_not_aired));
-            if (anime.episodesCount > 0) {
-                meta.append(" ").append(getString(R.string.detail_planned_format, anime.episodesCount));
-            }
-        } else if (anime.episodesCount > 0) {
-            meta.append(" · ").append(anime.episodesCount).append(" ").append(getString(R.string.detail_episode_word));
-        } else {
-            String badge = AnimeAdapter.getLocalizedBadge(this, anime);
-            if (badge != null && !badge.isEmpty()) {
-                meta.append(" · ").append(badge);
-            } else if (anime.epsCounter != null && !anime.epsCounter.isEmpty() && !"null".equalsIgnoreCase(anime.epsCounter)) {
-                meta.append(" · ").append(anime.epsCounter);
-            }
-        }
-
-        if (anime.score > 0) {
-            meta.append(String.format(Locale.US, " · ★ %.1f", anime.score));
-        }
-
-        if (tvMeta != null) {
-            tvMeta.setText(meta.toString());
-            if (chipGroupMeta == null) {
-                tvMeta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
-            }
-        }
-
-        if (tvSchedule != null) {
-            if (anime.airingAt > 0L) {
-                String schedStr = AnimeAdapter.formatAiringSchedule(this, anime.airingAt);
-                if (!schedStr.isEmpty()) {
-                    if (anime.nextAiringEpisode > 0) {
-                        tvSchedule.setText(getString(R.string.detail_airing_schedule_format, anime.nextAiringEpisode, schedStr));
-                    } else {
-                        tvSchedule.setText(getString(R.string.detail_airing_schedule_no_ep_format, schedStr));
-                    }
-                    tvSchedule.setVisibility(View.VISIBLE);
-                } else {
-                    tvSchedule.setVisibility(View.GONE);
-                }
-            } else {
-                tvSchedule.setVisibility(View.GONE);
-            }
-        }
-
-        if (anime.genres != null && !anime.genres.isEmpty()) {
-            StringBuilder gb = new StringBuilder();
-            int c = Math.min(4, anime.genres.size());
-            for (int i = 0; i < c; i++) {
-                gb.append(anime.genres.get(i));
-                if (i < c - 1) gb.append(" • ");
-            }
-            if (tvGenres != null) tvGenres.setText(gb.toString());
-        } else if (tvGenres != null) {
-            tvGenres.setText("");
-        }
-
-        renderDetailPills();
-
-        if (anime.synopsis != null && !anime.synopsis.isEmpty() && !"null".equalsIgnoreCase(anime.synopsis)) {
-            String clean = Html.fromHtml(anime.synopsis, Html.FROM_HTML_MODE_LEGACY).toString().trim();
-            bindSynopsis(clean);
-        } else {
-            lastSynopsisSource = null;
-            lastSynopsisTargetLang = null;
-            tvSynopsis.setText(R.string.detail_synopsis_empty);
-        }
-
-        applyBookmarkUiState(isBookmarkedCached);
-    }
-
-    private void bindSynopsis(String cleanSynopsis) {
-        if (tvSynopsis == null) return;
-        String targetLang = GtxTranslator.toGtxTargetLang(LocaleHelper.getLanguage(this));
-        lastSynopsisSource = cleanSynopsis;
-        lastSynopsisTargetLang = targetLang;
-        final int bindSeq = ++synopsisBindSeq;
-
-        if ("en".equals(targetLang)) {
-            tvSynopsis.setText(cleanSynopsis);
-            return;
-        }
-
-        String cached = GtxTranslator.getCachedText(this, cleanSynopsis, targetLang);
-        if (cached != null && !cached.isEmpty()) {
-            tvSynopsis.setText(cached);
-            return;
-        }
-
-        tvSynopsis.setText(cleanSynopsis);
-        GtxTranslator.translateTextAsync(this, cleanSynopsis, targetLang, new GtxTranslator.TextTranslateCallback() {
-            @Override
-            public void onSuccess(String translatedText) {
-                mainHandler.post(() -> {
-                    if (isFinishing() || isDestroyed() || bindSeq != synopsisBindSeq) return;
-                    if (tvSynopsis != null && translatedText != null && !translatedText.isEmpty()) {
-                        tvSynopsis.setText(translatedText);
-                    }
-                });
-            }
-
-            @Override
-            public void onError() {
-                // Pertahankan fallback sinopsis asli jika offline/gagal
-            }
-        });
+        headerBinder.bindAnimeData(
+                anime, ivPoster, ivBackdrop, tvTitle, tvRomaji, tvMeta, tvSchedule, tvGenres,
+                chipGroupMeta, chipGroupGenres, tvSynopsis, btnBookmark, isBookmarkedCached);
     }
 
     private void renderDetailPills() {
-        if (anime == null) return;
-        boolean compact = !id.shisen.app.ui.player.PlayerKeys.isTv()
-                && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        boolean sao = AnimeThemeManager.isMobileSaoEnabled();
-        int accent = AnimeThemeManager.getPrimaryAccentColor(this);
-        int surface = AnimeThemeManager.getSurfaceColor(this);
-        int border = AnimeThemeManager.getBorderColor(this);
-        int brightText = ContextCompat.getColor(this, R.color.text_frost_bright);
-        int subtleText = ContextCompat.getColor(this, R.color.text_frost_subtle);
-        int gold = ContextCompat.getColor(this, R.color.star_gold);
-        float radiusDp = AnimeThemeManager.getThemeCornerRadiusDp(this, 12f);
-
-        if (chipGroupMeta != null) {
-            chipGroupMeta.removeAllViews();
-            StringBuilder seasonBuilder = new StringBuilder();
-            if (anime.season != null && !anime.season.isEmpty() && !"null".equalsIgnoreCase(anime.season)) {
-                seasonBuilder.append(AnimeAdapter.getLocalizedSeasonName(this, anime.season));
-            }
-            if (anime.year > 0) {
-                if (seasonBuilder.length() > 0) seasonBuilder.append(" ");
-                seasonBuilder.append(anime.year);
-            }
-            if (seasonBuilder.length() > 0) {
-                addDetailPill(chipGroupMeta, seasonBuilder.toString(),
-                        brightText, AnimeThemeManager.withAlpha(surface, 0xD9),
-                        AnimeThemeManager.withAlpha(border, 0xC0), radiusDp, false, compact);
-            }
-
-            String formatLabel = (anime.format != null && !anime.format.isEmpty()) ? anime.format : "TV";
-            addDetailPill(chipGroupMeta, formatLabel,
-                    accent, AnimeThemeManager.withAlpha(accent, 0x1F),
-                    AnimeThemeManager.withAlpha(accent, 0x7A), radiusDp, true, compact);
-
-            boolean isNotYet = "NOT_YET_RELEASED".equalsIgnoreCase(anime.status) ||
-                    (("RELEASING".equalsIgnoreCase(anime.status) || "AIRING".equalsIgnoreCase(anime.status))
-                            && anime.nextAiringEpisode == 1 && anime.airedEpisodesCount == 0);
-            String epLabel = null;
-            if (anime.airedEpisodesCount > 0) {
-                epLabel = getString(R.string.detail_aired_format, anime.airedEpisodesCount);
-                if (anime.episodesCount > 0) {
-                    epLabel += " " + getString(R.string.detail_total_format, anime.episodesCount);
-                }
-            } else if (isNotYet) {
-                epLabel = getString(R.string.detail_not_aired);
-                if (anime.episodesCount > 0) {
-                    epLabel += " " + getString(R.string.detail_planned_format, anime.episodesCount);
-                }
-            } else if (anime.episodesCount > 0) {
-                epLabel = anime.episodesCount + " " + getString(R.string.detail_episode_word);
-            } else {
-                String badge = AnimeAdapter.getLocalizedBadge(this, anime);
-                if (badge != null && !badge.isEmpty()) {
-                    epLabel = badge;
-                } else if (anime.epsCounter != null && !anime.epsCounter.isEmpty() && !"null".equalsIgnoreCase(anime.epsCounter)) {
-                    epLabel = anime.epsCounter;
-                }
-            }
-            if (epLabel != null && !epLabel.isEmpty()) {
-                addDetailPill(chipGroupMeta, epLabel,
-                        brightText, AnimeThemeManager.withAlpha(surface, 0xCC),
-                        AnimeThemeManager.withAlpha(border, 0xAA), radiusDp, false, compact);
-            }
-
-            if (anime.score > 0) {
-                addDetailPill(chipGroupMeta, String.format(Locale.US, "★ %.1f", anime.score),
-                        gold, AnimeThemeManager.withAlpha(gold, 0x22),
-                        AnimeThemeManager.withAlpha(gold, 0x80), radiusDp, true, compact);
-            }
-            chipGroupMeta.setVisibility(chipGroupMeta.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        } else if (tvMeta != null) {
-            tvMeta.setVisibility(View.VISIBLE);
-        }
-
-        if (chipGroupGenres != null) {
-            chipGroupGenres.removeAllViews();
-            if (anime.genres != null && !anime.genres.isEmpty()) {
-                int count = Math.min(4, anime.genres.size());
-                int genreFill = AnimeThemeManager.withAlpha(surface, 0xB8);
-                int genreStroke = AnimeThemeManager.withAlpha(border, 0x88);
-                int genreText = AnimeThemeManager.isLiquidGlassTheme(this) ? 0xFFDCEEFB : subtleText;
-                for (int i = 0; i < count; i++) {
-                    String g = anime.genres.get(i);
-                    if (g != null && !g.trim().isEmpty()) {
-                        addDetailPill(chipGroupGenres, g.trim(), genreText, genreFill, genreStroke,
-                                radiusDp, false, compact);
-                    }
-                }
-            }
-            chipGroupGenres.setVisibility(chipGroupGenres.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private void addDetailPill(ViewGroup container, String text, int textColor,
-                               int fillColor, int strokeColor, float radiusDp,
-                               boolean bold, boolean compact) {
-        if (container == null || text == null || text.isEmpty()) return;
-        float d = getResources().getDisplayMetrics().density;
-        TextView pill = new TextView(this);
-        pill.setText(text);
-        pill.setTextColor(textColor);
-        boolean isTv = id.shisen.app.ui.player.PlayerKeys.isTv();
-        float textSp = isTv ? 12.5f : (compact ? 10.5f : 11.5f);
-        pill.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, textSp);
-        pill.setTypeface(null, bold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        pill.setMaxLines(1);
-        pill.setSingleLine(true);
-        pill.setEllipsize(TextUtils.TruncateAt.END);
-        int padH = Math.round((compact ? 9f : 11f) * d);
-        int padV = Math.round((compact ? 4.5f : 6f) * d);
-        pill.setPadding(padH, padV, padH, padV);
-        pill.setBackground(AnimeThemeManager.isLiquidGlassTheme(this)
-                ? AnimeThemeManager.createBadgeFrostDrawable(this)
-                : AnimeThemeManager.createPillDrawable(this, fillColor, strokeColor, 1f, radiusDp));
-        container.addView(pill);
+        headerBinder.renderDetailPills(anime, tvMeta, chipGroupMeta, chipGroupGenres);
     }
 
     private void applyBookmarkUiState(boolean bookmarked) {
-        if (btnBookmark == null || anime == null) return;
-        int accent = AnimeThemeManager.getPrimaryAccentColor(this);
-        int fgColor = bookmarked ? accent : ContextCompat.getColor(this, R.color.text_frost_bright);
-        float d = getResources().getDisplayMetrics().density;
-        btnBookmark.setBackgroundTintList(null);
-        btnBookmark.setStateListAnimator(null);
-        if (btnBookmark instanceof com.google.android.material.button.MaterialButton) {
-            com.google.android.material.button.MaterialButton bmMb =
-                    (com.google.android.material.button.MaterialButton) btnBookmark;
-            bmMb.setCornerRadius(Math.round(AnimeThemeManager.getThemeCornerRadiusDp(this, 22f) * d));
-            bmMb.setStrokeWidth(0);
-        }
-        if (btnBookmark instanceof com.google.android.material.button.MaterialButton) {
-            com.google.android.material.button.MaterialButton bmMb =
-                    (com.google.android.material.button.MaterialButton) btnBookmark;
-            bmMb.setIconResource(bookmarked ? R.drawable.ic_star_filled : R.drawable.ic_star_outline);
-            bmMb.setIconTint(android.content.res.ColorStateList.valueOf(fgColor));
-        }
-        AnimeThemeManager.applyBackgroundPreservingPadding(
-                btnBookmark, ensureTvFocusRing(this, AnimeThemeManager.createFrostedGlassButtonDrawable(this, false, bookmarked), false, 22f));
-        btnBookmark.setText(getString(bookmarked ? R.string.detail_saved : R.string.detail_favorite));
-        btnBookmark.setTextColor(fgColor);
+        headerBinder.applyBookmarkUiState(btnBookmark, anime, bookmarked);
     }
 
     /** Menjamin tombol TV memiliki focus ring bertema di seluruh 9 tema. */
@@ -1033,76 +728,20 @@ public class DetailActivity extends AppCompatActivity {
         return calculateEpisodeSpan(dm.widthPixels, dm.density, isTv, isLand);
     }
 
-    private void setupEpisodeRecycler() {
-        episodeAdapter = new EpisodeAdapter(this);
-        GridLayoutManager glm = new GridLayoutManager(this, calculateEpisodeSpan());
-        rvEpisodes.setLayoutManager(glm);
-        rvEpisodes.setAdapter(episodeAdapter);
+    /* package */ void setEpisodeAdapter(EpisodeAdapter adapter) {
+        this.episodeAdapter = adapter;
+    }
 
-        episodeAdapter.setListener((episode, position) -> launchPlayerForEpisode(episode));
-        episodeAdapter.setLongClickListener((episode, position) -> showEpisodeActionDialog(episode));
+    /* package */ EpisodeAdapter getEpisodeAdapter() {
+        return episodeAdapter;
+    }
+
+    private void setupEpisodeRecycler() {
+        episodeGridController.setupEpisodeRecycler(rvEpisodes, calculateEpisodeSpan());
     }
 
     private void refreshDownloadStates() {
-        if (episodeAdapter == null || anime == null || anime.slug == null) return;
-        final String slug = anime.slug;
-        DETAIL_DB_IO.execute(() -> {
-            java.util.List<MenatapDatabase.DownloadRecord> list =
-                    MenatapDatabase.getInstance(this).getDownloadsByAnime(slug);
-            java.util.Map<Integer, MenatapDatabase.DownloadRecord> map = new java.util.HashMap<>();
-            for (MenatapDatabase.DownloadRecord rec : list) {
-                map.put(rec.epNumber, rec);
-            }
-            mainHandler.post(() -> {
-                if (!isFinishing() && !isDestroyed() && episodeAdapter != null) {
-                    episodeAdapter.setDownloadMap(map);
-                }
-            });
-        });
-    }
-
-    private void showEpisodeActionDialog(Episode ep) {
-        if (ep == null || anime == null || isFinishing() || isDestroyed()) return;
-        String dlId = MenatapDatabase.buildDownloadId(anime.slug, ep.number);
-        MenatapDatabase.DownloadRecord rec = MenatapDatabase.getInstance(this).getDownloadById(dlId);
-
-        java.util.List<String> labels = new java.util.ArrayList<>();
-        java.util.List<Runnable> actions = new java.util.ArrayList<>();
-
-        if (rec != null && rec.status == MenatapDatabase.DownloadRecord.STATUS_COMPLETED) {
-            labels.add(getString(R.string.download_action_play));
-            actions.add(() -> launchPlayerForEpisode(ep));
-            labels.add(getString(R.string.download_action_delete));
-            actions.add(() -> {
-                id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).removeDownload(dlId);
-                Toast.makeText(this, getString(R.string.download_toast_deleted, ep.number), Toast.LENGTH_SHORT).show();
-            });
-        } else if (rec != null && (rec.status == MenatapDatabase.DownloadRecord.STATUS_DOWNLOADING
-                || rec.status == MenatapDatabase.DownloadRecord.STATUS_QUEUED)) {
-            labels.add(getString(R.string.download_action_pause));
-            actions.add(() -> id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).pauseDownload(dlId));
-            labels.add(getString(R.string.download_action_delete));
-            actions.add(() -> id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).removeDownload(dlId));
-        } else if (rec != null && rec.status == MenatapDatabase.DownloadRecord.STATUS_PAUSED) {
-            labels.add(getString(R.string.download_action_resume));
-            actions.add(() -> id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).resumeDownload(dlId));
-            labels.add(getString(R.string.download_action_delete));
-            actions.add(() -> id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).removeDownload(dlId));
-        } else {
-            labels.add(getString(R.string.download_action_download));
-            actions.add(() -> id.shisen.app.ui.dialog.DownloadSelectionDialog.showSingleQualityPicker(this, anime, ep));
-        }
-
-        androidx.appcompat.app.AlertDialog epActionDialog = new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Episode " + ep.number)
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    if (which >= 0 && which < actions.size()) {
-                        actions.get(which).run();
-                    }
-                })
-                .create();
-        SystemUiHelper.setupDialogBounds(epActionDialog, this);
-        epActionDialog.show();
+        episodeGridController.refreshDownloadStates(episodeAdapter, anime);
     }
 
     @Override
@@ -1123,7 +762,7 @@ public class DetailActivity extends AppCompatActivity {
 
     private void rebindOrientationLayout() {
         boolean wasEpisodesLoading = pbEpisodesLoading != null && pbEpisodesLoading.getVisibility() == View.VISIBLE;
-        int savedRangeIndex = selectedRangeIndex;
+        int savedRangeIndex = episodeGridController.getSelectedRangeIndex();
         setContentView(R.layout.activity_detail);
         SystemUiHelper.applySystemBarsTheme(this);
         initViews();
@@ -1140,7 +779,8 @@ public class DetailActivity extends AppCompatActivity {
             setupEpisodeData(new ArrayList<>(allEpisodeList));
             if (allEpisodeList.size() > 50 && layoutEpisodeRanges != null
                     && savedRangeIndex >= 0 && savedRangeIndex < layoutEpisodeRanges.getChildCount()) {
-                selectEpisodeRange(savedRangeIndex);
+                episodeGridController.selectEpisodeRange(
+                        savedRangeIndex, layoutEpisodeRanges, rvEpisodes, episodeAdapter, allEpisodeList, episodeList);
             }
             if (pbEpisodesLoading != null) {
                 pbEpisodesLoading.setVisibility(wasEpisodesLoading ? View.VISIBLE : View.GONE);
@@ -1258,28 +898,9 @@ public class DetailActivity extends AppCompatActivity {
         id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).addListener(downloadListener);
         restoreFallbackFocus();
 
-        if (allEpisodeList.size() <= 50) {
-            if (scrollEpisodeRanges != null) scrollEpisodeRanges.setVisibility(View.GONE);
-            episodeList.clear();
-            episodeList.addAll(allEpisodeList);
-            episodeAdapter.setData(episodeList);
-        } else {
-            if (scrollEpisodeRanges != null) scrollEpisodeRanges.setVisibility(View.VISIBLE);
-            int chunkCount = (int) Math.ceil((double) allEpisodeList.size() / RANGE_CHUNK_SIZE);
-            selectedRangeIndex = 0;
-            if (lastWatchedEp > 0) {
-                for (int i = 0; i < chunkCount; i++) {
-                    int startNum = i * RANGE_CHUNK_SIZE + 1;
-                    int endNum = Math.min((i + 1) * RANGE_CHUNK_SIZE, allEpisodeList.size());
-                    if (lastWatchedEp >= startNum && lastWatchedEp <= endNum) {
-                        selectedRangeIndex = i;
-                        break;
-                    }
-                }
-            }
-            renderRangeTabs(chunkCount);
-            applyDisplayedEpisodesForRange(selectedRangeIndex);
-        }
+        episodeGridController.setupRangesAndBind(
+                scrollEpisodeRanges, layoutEpisodeRanges, rvEpisodes, episodeAdapter,
+                allEpisodeList, episodeList, lastWatchedEp, btnBatchDownload, btnPlayPrimary, btnBookmark);
         updateEpisodeRecyclerNextFocusUp();
         refreshDetailDbStatesAsync();
     }
@@ -1295,166 +916,8 @@ public class DetailActivity extends AppCompatActivity {
         rvEpisodes.setNextFocusUpId(nextUpId);
     }
 
-    private void renderRangeTabs(int chunkCount) {
-        if (layoutEpisodeRanges == null) return;
-        layoutEpisodeRanges.removeAllViews();
-        float density = getResources().getDisplayMetrics().density;
-        int padH = Math.round(14f * density);
-        int padV = Math.round(8f * density);
-        int minH = Math.round(40f * density);
-        int marginH = Math.round(4f * density);
-
-        for (int i = 0; i < chunkCount; i++) {
-            final int rangeIdx = i;
-            int startEp = i * RANGE_CHUNK_SIZE + 1;
-            int endEp = Math.min((i + 1) * RANGE_CHUNK_SIZE, allEpisodeList.size());
-
-            TextView tab = new TextView(this);
-            tab.setText(startEp + " - " + endEp);
-            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
-            tab.setTypeface(android.graphics.Typeface.create("sans-serif-bold", android.graphics.Typeface.BOLD));
-            tab.setGravity(android.view.Gravity.CENTER);
-            tab.setMinHeight(minH);
-            tab.setMaxLines(1);
-            tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            tab.setPadding(padH, padV, padH, padV);
-            tab.setFocusable(true);
-            tab.setClickable(true);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            lp.setMargins(marginH, 0, marginH, 0);
-            tab.setLayoutParams(lp);
-
-            updateTabVisualState(tab, rangeIdx == selectedRangeIndex);
-
-            tab.setOnClickListener(v -> {
-                HapticHelper.performClick(v);
-                selectEpisodeRange(rangeIdx);
-            });
-
-            View.OnFocusChangeListener scrollListener = (v, hasFocus) -> {
-                if (hasFocus && scrollEpisodeRanges != null) {
-                    int scrollX = v.getLeft() - (scrollEpisodeRanges.getWidth() / 2) + (v.getWidth() / 2);
-                    scrollEpisodeRanges.smoothScrollTo(Math.max(0, scrollX), 0);
-                }
-            };
-
-            if (id.shisen.app.ui.player.PlayerKeys.isTv()) {
-                id.shisen.app.util.TvFocusHelper.attachFocusScale(tab, 1.06f);
-                View.OnFocusChangeListener scaleListener = tab.getOnFocusChangeListener();
-                tab.setOnFocusChangeListener((v, hasFocus) -> {
-                    if (scaleListener != null) scaleListener.onFocusChange(v, hasFocus);
-                    scrollListener.onFocusChange(v, hasFocus);
-                });
-                tab.setOnKeyListener((v, keyCode, event) -> {
-                    if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
-                            if (btnBatchDownload != null && btnBatchDownload.getVisibility() == View.VISIBLE
-                                    && btnBatchDownload.requestFocus()) {
-                                return true;
-                            }
-                            if (btnPlayPrimary != null && btnPlayPrimary.requestFocus()) {
-                                return true;
-                            }
-                        } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT && rangeIdx == 0) {
-                            if (btnBookmark != null && btnBookmark.requestFocus()) {
-                                return true;
-                            } else if (btnPlayPrimary != null && btnPlayPrimary.requestFocus()) {
-                                return true;
-                            }
-                        } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                            if (rvEpisodes != null && rvEpisodes.getChildCount() > 0) {
-                                View first = rvEpisodes.getChildAt(0);
-                                if (first != null && first.requestFocus()) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                    return false;
-                });
-            } else {
-                tab.setOnFocusChangeListener(scrollListener);
-            }
-
-            layoutEpisodeRanges.addView(tab);
-        }
-    }
-
-    private void updateTabVisualState(TextView tab, boolean isSelected) {
-        tab.setSelected(isSelected);
-        if (AnimeThemeManager.isLiquidGlassTheme(this)) {
-            tab.setTextColor(isSelected ? AnimeThemeManager.getOnAccentTextColor(this) : 0xFFDCEEFB);
-            AnimeThemeManager.applyBackgroundPreservingPadding(tab, AnimeThemeManager.createChipDrawable(this, isSelected));
-            return;
-        }
-        float density = getResources().getDisplayMetrics().density;
-        int accent = AnimeThemeManager.getPrimaryAccentColor(this);
-        int surface = AnimeThemeManager.getSurfaceColor(this);
-        int border = AnimeThemeManager.getBorderColor(this);
-
-        float tabRadius = AnimeThemeManager.getThemeCornerRadiusDp(this, 8f) * density;
-        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
-        focused.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        focused.setCornerRadius(tabRadius);
-        focused.setColor(AnimeThemeManager.withAlpha(accent, 0x4D));
-        focused.setStroke(Math.max(3, (int) (2.2f * density)), isSelected ? Color.WHITE : accent);
-
-        android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
-        normal.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        normal.setCornerRadius(tabRadius);
-        if (isSelected) {
-            normal.setColor(AnimeThemeManager.withAlpha(accent, 0x33));
-            normal.setStroke((int) (1.5f * density), accent);
-            tab.setTextColor(accent);
-        } else {
-            normal.setColor(AnimeThemeManager.withAlpha(surface, 0xB3));
-            normal.setStroke((int) (1f * density), border);
-            tab.setTextColor(ContextCompat.getColor(this, R.color.text_frost_subtle));
-        }
-
-        android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
-        sld.addState(new int[]{android.R.attr.state_focused}, focused);
-        sld.addState(new int[]{}, normal);
-        AnimeThemeManager.applyBackgroundPreservingPadding(tab, sld);
-    }
-
-    private void selectEpisodeRange(int rangeIdx) {
-        selectedRangeIndex = rangeIdx;
-        if (layoutEpisodeRanges != null) {
-            for (int i = 0; i < layoutEpisodeRanges.getChildCount(); i++) {
-                View child = layoutEpisodeRanges.getChildAt(i);
-                if (child instanceof TextView) {
-                    updateTabVisualState((TextView) child, i == selectedRangeIndex);
-                }
-            }
-        }
-        applyDisplayedEpisodesForRange(selectedRangeIndex);
-        if (rvEpisodes != null) {
-            rvEpisodes.scrollToPosition(0);
-        }
-    }
-
-    private void applyDisplayedEpisodesForRange(int rangeIdx) {
-        episodeList.clear();
-        int start = rangeIdx * RANGE_CHUNK_SIZE;
-        int end = Math.min(start + RANGE_CHUNK_SIZE, allEpisodeList.size());
-        if (start < allEpisodeList.size()) {
-            for (int i = start; i < end; i++) {
-                episodeList.add(allEpisodeList.get(i));
-            }
-        }
-        episodeAdapter.setData(episodeList);
-    }
-
     private String getActiveRangeLabel() {
-        if (allEpisodeList.size() <= RANGE_CHUNK_SIZE || episodeList.isEmpty()) return "";
-        int startEp = selectedRangeIndex * RANGE_CHUNK_SIZE + 1;
-        int endEp = Math.min((selectedRangeIndex + 1) * RANGE_CHUNK_SIZE, allEpisodeList.size());
-        return startEp + " - " + endEp;
+        return episodeGridController.getActiveRangeLabel(allEpisodeList, episodeList);
     }
 
     public static List<Episode> mergeCompletedLocalDownloads(List<Episode> baseEpisodes, String slug,
@@ -1598,7 +1061,7 @@ public class DetailActivity extends AppCompatActivity {
         launchPlayerForEpisode(targetEp);
     }
 
-    private void launchPlayerForEpisode(Episode targetEp) {
+    /* package */ void launchPlayerForEpisode(Episode targetEp) {
         if (targetEp == null || allEpisodeList.isEmpty()) return;
 
         int targetIndex = 0;

@@ -7,20 +7,11 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.SocketTimeoutException;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import id.shisen.app.data.service.HttpClientProvider;
@@ -479,12 +470,6 @@ Output:
     public static final String TLC_REFINE_PROMPT_ID = EMBEDDED_INSTANT_AI_PROMPT_ID;
 
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
-    private static final Pattern ID_LINE_PATTERN = Pattern.compile("^\\s*(?:\\*\\*)?(\\d{1,4})(?:\\*\\*)?\\s*[|｜]\\s?(.*)$");
-    private static final Pattern THINK_TAG_PATTERN = Pattern.compile("<think>.*?</think>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
-    private static final Pattern CODE_BLOCK_PATTERN = Pattern.compile("```[a-zA-Z]*");
-    private static final Pattern ALPHABETIC_PATTERN = Pattern.compile("[A-Za-z\\u00C0-\\u024F\\u3040-\\u30FF\\u4E00-\\u9FFF]");
-    private static final Pattern TLC_PREFIX_PATTERN = Pattern.compile("^(?:\\[(?:ID|DRAFT|FINAL)\\]|(?:ID|DRAFT|FINAL)\\s*:|->|=>)\\s*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TLC_NOOP_PATTERN = Pattern.compile("^(?:0\\s*[|｜]\\s*)?(?:OK|NONE|GOOD|ALL\\s+OK|TIDAK\\s+ADA)[.!]*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern REASONING_LINE_PATTERN = Pattern.compile("^\\d+\\|", Pattern.MULTILINE);
 
     public enum Provider {
@@ -626,309 +611,27 @@ Output:
                                   boolean forceRefresh,
                                   java.util.function.BooleanSupplier isCancelled,
                                   TranslateCuesCallback callback) {
-        if (cues == null || cues.isEmpty()) {
-            if (callback != null) callback.onError("Tidak ada cue subtitle untuk diterjemahkan");
-            return;
-        }
-
-        final String activeKey = (apiKey != null && !apiKey.trim().isEmpty())
-                ? apiKey.trim()
-                : (context != null ? getKey(context) : "");
-
-        if (activeKey.isEmpty()) {
-            if (callback != null) callback.onError("Kunci API LLM belum dikonfigurasi");
-            return;
-        }
-
-        final Provider provider = Provider.detect(activeKey);
-        final String effectiveModel = (model != null && !model.trim().isEmpty())
-                ? model.trim()
-                : (context != null ? getEffectiveModel(context, provider) : getDefaultModel(provider));
-
-        final String effectivePrompt = (customPrompt != null && !customPrompt.trim().isEmpty())
-                ? customPrompt.trim()
-                : (context != null ? getCustomPrompt(context) : DEFAULT_FANSUB_PROMPT_ID);
-
-        new Thread(() -> {
-            try {
-                if (isCancelled != null && isCancelled.getAsBoolean()) return;
-
-                // 1. Cek Disk Cache
-                File cacheFile = null;
-                if (context != null) {
-                    File cacheDir = new File(context.getCacheDir(), "sub_cache");
-                    if (!cacheDir.exists()) cacheDir.mkdirs();
-
-                    String cacheKey = AiSubtitleCache.sha1(sourceIdentifier + "_" + effectiveModel + "_ai_id");
-                    cacheFile = new File(cacheDir, cacheKey + ".json");
-                }
-
-                if (!forceRefresh && cacheFile != null && cacheFile.exists() && cacheFile.length() > 0) {
-                    try {
-                        String jsonStr = AiSubtitleCache.readFile(cacheFile);
-                        List<SubtitleCue> cachedCues = AiSubtitleCache.deserializeCues(jsonStr);
-                        if (!cachedCues.isEmpty() && !containsDominantArabicScript(cachedCues)
-                                && !hasExcessiveUntranslatedEnglish(cues, cachedCues)) {
-                            if (callback != null && (isCancelled == null || !isCancelled.getAsBoolean())) {
-                                callback.onSuccess(cachedCues);
-                            }
-                            return;
-                        } else if (!cachedCues.isEmpty()) {
-                            // Hapus cache korup (Arab atau masih tercampur banyak English)
-                            cacheFile.delete();
-                        }
-                    } catch (Exception ignored) {}
-                }
-
-                // 2. Batched Cue Translation
-                int totalCues = cues.size();
-                int batchSize = 40;
-                List<SubtitleCue> translatedAll = new ArrayList<>(totalCues);
-                String endpointUrl = getEndpointUrl(provider, activeKey);
-
-                for (int lo = 0; lo < totalCues; lo += batchSize) {
-                    if (isCancelled != null && isCancelled.getAsBoolean()) return;
-                    int hi = Math.min(lo + batchSize, totalCues);
-                    List<SubtitleCue> batchCues = cues.subList(lo, hi);
-
-                    // Konteks 4 baris sebelumnya
-                    List<String> contextLines = new ArrayList<>();
-                    int ctxStart = Math.max(0, lo - 4);
-                    for (int c = ctxStart; c < lo; c++) {
-                        contextLines.add(prepLine(cues.get(c).text));
-                    }
-
-                    // Baris-baris batch
-                    Map<Integer, String> batchResults = new HashMap<>();
-                    try {
-                        String responseContent = callBatchCompletion(
-                                endpointUrl, provider, activeKey, effectiveModel,
-                                effectivePrompt, contextLines, batchCues
-                        );
-                        batchResults = parseIdLines(responseContent, batchCues.size());
-                    } catch (Exception e) {
-                        // Jika batch gagal, batchResults akan kosong dan ditangani oleh hybrid GTX
-                    }
-
-                    // Hybrid GTX fallback untuk cue yang kosong atau masih berupa gema bahasa Inggris
-                    List<SubtitleCue> missingCues = new ArrayList<>();
-                    List<Integer> missingIndices = new ArrayList<>();
-                    for (int i = 0; i < batchCues.size(); i++) {
-                        int cueId = i + 1;
-                        String cand = batchResults.get(cueId);
-                        if (cand != null) {
-                            cand = stripTrailingSourceEcho(cand, prepLine(batchCues.get(i).text));
-                            batchResults.put(cueId, cand);
-                        }
-                        if (cand == null || cand.trim().isEmpty()
-                                || SmartLexicon.isLikelyUntranslatedEnglish(batchCues.get(i).text, cand)) {
-                            missingCues.add(batchCues.get(i));
-                            missingIndices.add(cueId);
-                        }
-                    }
-
-                    if (!missingCues.isEmpty()) {
-                        try {
-                            List<String> gtxTexts = GtxTranslator.translateBatchSync(context, missingCues);
-                            for (int m = 0; m < missingIndices.size(); m++) {
-                                int cueId = missingIndices.get(m);
-                                String gtxVal = (m < gtxTexts.size()) ? gtxTexts.get(m) : "";
-                                if (gtxVal != null && !gtxVal.trim().isEmpty()
-                                        && !SmartLexicon.isLikelyUntranslatedEnglish(missingCues.get(m).text, gtxVal)) {
-                                    batchResults.put(cueId, gtxVal);
-                                } else if (!batchResults.containsKey(cueId) || batchResults.get(cueId) == null || batchResults.get(cueId).trim().isEmpty()) {
-                                    batchResults.put(cueId, !gtxVal.trim().isEmpty() ? gtxVal : missingCues.get(m).text);
-                                }
-                            }
-                        } catch (Exception e) {
-                            for (int m = 0; m < missingIndices.size(); m++) {
-                                int cueId = missingIndices.get(m);
-                                if (!batchResults.containsKey(cueId) || batchResults.get(cueId) == null || batchResults.get(cueId).trim().isEmpty()) {
-                                    batchResults.put(cueId, missingCues.get(m).text);
-                                }
-                            }
-                        }
-                    }
-
-                    // Gabungkan hasil batch ke list utama
-                    for (int i = 0; i < batchCues.size(); i++) {
-                        int cueId = i + 1;
-                        SubtitleCue orig = batchCues.get(i);
-                        String text = batchResults.get(cueId);
-                        if (text == null || text.trim().isEmpty()) {
-                            text = orig.text;
-                        }
-                        String sanitized = SmartLexicon.sanitizeFansubId(text, false);
-                        translatedAll.add(new SubtitleCue(orig.startMs, orig.endMs, sanitized));
-                    }
-
-                    if (callback != null) {
-                        callback.onProgress(translatedAll.size(), totalCues);
-                    }
-                }
-
-                if (isCancelled != null && isCancelled.getAsBoolean()) return;
-
-                if (translatedAll.isEmpty()) {
-                    if (callback != null) callback.onError("Gagal menerjemahkan subtitle");
-                    return;
-                }
-
-                // 3. Simpan ke Cache Disk HANYA jika bersih dari kontaminasi Arab maupun English berlebih
-                if (cacheFile != null && !containsDominantArabicScript(translatedAll)
-                        && !hasExcessiveUntranslatedEnglish(cues, translatedAll)) {
-                    try {
-                        AiSubtitleCache.writeFile(cacheFile, AiSubtitleCache.serializeCues(translatedAll));
-                    } catch (Exception ignored) {}
-                }
-
-                if (callback != null) {
-                    callback.onSuccess(translatedAll);
-                }
-            } catch (Exception e) {
-                if (callback != null) {
-                    callback.onError(e.getMessage() != null ? e.getMessage() : "Kesalahan tidak diketahui");
-                }
-            }
-        }).start();
-    }
-
-    private String callBatchCompletion(String endpointUrl,
-                                       Provider provider,
-                                       String apiKey,
-                                       String model,
-                                       String systemPrompt,
-                                       List<String> contextLines,
-                                       List<SubtitleCue> batchCues) throws Exception {
-        List<Integer> ids = new ArrayList<>(batchCues.size());
-        for (int i = 0; i < batchCues.size(); i++) {
-            ids.add(i + 1);
-        }
-        return callBatchCompletion(httpClient, endpointUrl, provider, apiKey, model, systemPrompt, contextLines, batchCues, ids);
-    }
-
-    private String callBatchCompletion(OkHttpClient client,
-                                       String endpointUrl,
-                                       Provider provider,
-                                       String apiKey,
-                                       String model,
-                                       String systemPrompt,
-                                       List<String> contextLines,
-                                       List<SubtitleCue> batchCues,
-                                       List<Integer> pendingIds) throws Exception {
-        StringBuilder userBody = new StringBuilder();
-        if (contextLines != null && !contextLines.isEmpty()) {
-            userBody.append("Konteks (baris sebelumnya, JANGAN diterjemahkan, hanya untuk pemahaman):\n");
-            for (String ctx : contextLines) {
-                userBody.append("- ").append(ctx).append("\n");
-            }
-            userBody.append("\n");
-        }
-
-        userBody.append("Terjemahkan ").append(pendingIds.size()).append(" baris berikut:\n");
-        for (int id : pendingIds) {
-            int idx = id - 1;
-            if (idx >= 0 && idx < batchCues.size()) {
-                userBody.append(id).append("|").append(prepLine(batchCues.get(idx).text)).append("\n");
-            }
-        }
-
-        String userPrompt = userBody.toString().trim();
-        boolean isReasoning = model != null && model.contains("gpt-oss");
-        if (isReasoning) {
-            userPrompt = "JANGAN sertakan penalaran/thinking. Langsung keluarkan format N|terjemahan secara ringkas.\n\n" + userPrompt;
-        }
-        int maxTokens = Math.min(8192, Math.max(1024, pendingIds.size() * 75 + 500));
-        return executeChatCompletion(client, endpointUrl, provider, apiKey, model,
-                systemPrompt, userPrompt, 0.3, maxTokens, isReasoning, false);
+        AiBatchTranslator.translateCuesAsync(this, httpClient, context, sourceIdentifier, cues,
+                customPrompt, model, apiKey, forceRefresh, isCancelled, callback);
     }
 
     public static String buildTlcSystemPrompt(String customPrompt) {
-        return buildTlcSystemPrompt(customPrompt, null);
+        return AiTlcRefiner.buildTlcSystemPrompt(customPrompt);
     }
 
     public static String buildTlcSystemPrompt(String customPrompt, List<String> episodeGlossary) {
-        StringBuilder sb = new StringBuilder(EMBEDDED_INSTANT_AI_PROMPT_ID);
-        if (episodeGlossary != null && !episodeGlossary.isEmpty()) {
-            sb.append("\n\n[EPISODE PROTECTED TERMS (NEVER TRANSLATE LITERALLY)]:\n");
-            int limit = Math.min(60, episodeGlossary.size());
-            for (int i = 0; i < limit; i++) {
-                if (i > 0) sb.append(", ");
-                sb.append(episodeGlossary.get(i));
-            }
-        }
-        if (customPrompt != null) {
-            String cp = customPrompt.trim();
-            if (!cp.isEmpty()
-                    && !cp.equals(DEFAULT_FANSUB_PROMPT_ID.trim())
-                    && !AiProviderConfig.isOldShortPrompt(cp)) {
-                sb.append("\n\n[USER CUSTOM INSTRUCTIONS (HIGH PRIORITY ADD-ON)]:\n")
-                        .append(cp)
-                        .append("\nIkuti instruksi tambahan di atas tanpa melanggar [OUTPUT FORMAT] (N|teks_final untuk semua baris).");
-            }
-        }
-        return sb.toString();
+        return AiTlcRefiner.buildTlcSystemPrompt(customPrompt, episodeGlossary);
     }
 
     public static boolean isTlcNoopOk(String content) {
-        if (content == null) return false;
-        String cleaned = THINK_TAG_PATTERN.matcher(content).replaceAll("");
-        cleaned = CODE_BLOCK_PATTERN.matcher(cleaned).replaceAll("").trim();
-        return TLC_NOOP_PATTERN.matcher(cleaned).matches();
+        return AiTlcRefiner.isTlcNoopOk(content);
     }
 
     /**
      * Mem-parsing respons N|teks terjemahan selaras Tatap (_parse_id_lines).
      */
     public static Map<Integer, String> parseIdLines(String content, int maxId) {
-        Map<Integer, String> out = new HashMap<>();
-        if (content == null || content.isEmpty()) return out;
-
-        String text = THINK_TAG_PATTERN.matcher(content).replaceAll("");
-        text = CODE_BLOCK_PATTERN.matcher(text).replaceAll("");
-
-        String[] lines = text.split("\n");
-        for (String line : lines) {
-            Matcher m = ID_LINE_PATTERN.matcher(line);
-            if (!m.matches()) continue;
-
-            int id;
-            try {
-                id = Integer.parseInt(m.group(1));
-            } catch (Exception e) {
-                continue;
-            }
-
-            String t = m.group(2).trim();
-            int dblIdx = t.lastIndexOf("||");
-            if (dblIdx >= 0) {
-                String left = t.substring(0, dblIdx).trim();
-                String right = t.substring(dblIdx + 2).trim();
-                t = (right.isEmpty() || (!left.isEmpty()
-                        && SmartLexicon.isLikelyUntranslatedEnglish("", right)
-                        && !SmartLexicon.isLikelyUntranslatedEnglish("", left)))
-                        ? left : right;
-            } else if (t.contains("|") || t.contains("｜")) {
-                String[] parts = t.split("[|｜]");
-                if (parts.length >= 2) {
-                    String left = parts[0].trim();
-                    String right = parts[parts.length - 1].trim();
-                    t = (right.isEmpty() || (!left.isEmpty()
-                            && SmartLexicon.isLikelyUntranslatedEnglish("", right)
-                            && !SmartLexicon.isLikelyUntranslatedEnglish("", left)))
-                            ? left : right;
-                }
-            }
-            t = TLC_PREFIX_PATTERN.matcher(t).replaceFirst("").trim();
-
-            // Pulihkan token <br> menjadi baris baru
-            t = t.replaceAll("(?i)\\s*<br\\s*/?>\\s*", "\n").trim();
-
-            if (id >= 1 && id <= maxId && !out.containsKey(id) && !t.isEmpty()) {
-                out.put(id, t);
-            }
-        }
-        return out;
+        return AiTlcRefiner.parseIdLines(content, maxId);
     }
 
     public static void markModelCooldown(String model, long durationMs) {
@@ -1037,8 +740,8 @@ Output:
                     quickClient, endpointUrl, provider, activeKey, effectiveModel,
                     sysPrompt, userBody.toString().trim(), 0.1, 512, reasoning, disableThinking);
             if (resp != null && !resp.trim().isEmpty() && !"NONE".equalsIgnoreCase(resp.trim())) {
-                String cleaned = THINK_TAG_PATTERN.matcher(resp).replaceAll("");
-                cleaned = CODE_BLOCK_PATTERN.matcher(cleaned).replaceAll("");
+                String cleaned = AiTlcRefiner.THINK_TAG_PATTERN.matcher(resp).replaceAll("");
+                cleaned = AiTlcRefiner.CODE_BLOCK_PATTERN.matcher(cleaned).replaceAll("");
                 List<String> extracted = new ArrayList<>();
                 for (String rawLine : cleaned.split("\n")) {
                     String line = rawLine.trim()
@@ -1064,7 +767,7 @@ Output:
         return new ArrayList<>(merged);
     }
 
-    private static boolean isReasoningModel(String model) {
+    static boolean isReasoningModel(String model) {
         if (model == null) return false;
         String m = model.toLowerCase();
         return m.contains("gpt-oss") || m.contains("nemotron") || m.contains("deepseek-r1")
@@ -1072,12 +775,12 @@ Output:
                 || m.contains("reason") || m.contains("thinking");
     }
 
-    private static int getProviderBatchSize(Provider provider) {
+    static int getProviderBatchSize(Provider provider) {
         if (provider == Provider.OPENAI) return 50;
         return 40;
     }
 
-    private static int getProviderConcurrency(Provider provider) {
+    static int getProviderConcurrency(Provider provider) {
         if (provider == Provider.GEMINI || provider == Provider.OPENAI) return 3;
         return 2;
     }
@@ -1112,347 +815,11 @@ Output:
                                    boolean forceRefresh,
                                    java.util.function.BooleanSupplier isCancelled,
                                    TranslateCuesCallback callback) {
-        if (enCues == null || enCues.isEmpty()) {
-            if (callback != null) callback.onError("Tidak ada cue subtitle untuk disempurnakan");
-            return;
-        }
-        if (draftCues == null || draftCues.size() != enCues.size()) {
-            translateCuesAsync(context, sourceIdentifier, enCues, customPrompt, model, apiKey, forceRefresh, isCancelled, callback);
-            return;
-        }
-
-        final String activeKey = (apiKey != null && !apiKey.trim().isEmpty())
-                ? apiKey.trim()
-                : (context != null ? getKey(context) : "");
-        if (activeKey.isEmpty()) {
-            if (callback != null) callback.onError("Kunci API LLM belum dikonfigurasi");
-            return;
-        }
-
-        final Provider provider = Provider.detect(activeKey);
-        final String effectiveModel = (model != null && !model.trim().isEmpty())
-                ? getEffectiveModel(provider, model.trim())
-                : (context != null ? getEffectiveModel(context, provider) : getDefaultModel(provider));
-        final String rawCustom = (customPrompt != null) ? customPrompt : (context != null ? getCustomPrompt(context) : "");
-        final String tlcPrompt = buildTlcSystemPrompt(rawCustom, episodeGlossary);
-
-        new Thread(() -> {
-            ExecutorService pool = null;
-            try {
-                if (isCancelled != null && isCancelled.getAsBoolean()) return;
-
-                File cacheFile = AiSubtitleCache.getInstantAiCacheFile(context, sourceIdentifier, effectiveModel, rawCustom);
-                if (!forceRefresh && cacheFile != null && cacheFile.exists() && cacheFile.length() > 0) {
-                    try {
-                        List<SubtitleCue> cached = AiSubtitleCache.deserializeCues(AiSubtitleCache.readFile(cacheFile));
-                        if (cached.size() == enCues.size() && !containsDominantArabicScript(cached)
-                                && !hasExcessiveUntranslatedEnglish(enCues, cached)) {
-                            if (callback != null && (isCancelled == null || !isCancelled.getAsBoolean())) {
-                                callback.onSuccess(cached);
-                            }
-                            return;
-                        } else if (!cached.isEmpty()) {
-                            cacheFile.delete();
-                        }
-                    } catch (Exception ignored) {}
-                }
-
-                final boolean targetReasoning = isReasoningModel(effectiveModel);
-                final int reqTimeoutSec = targetReasoning ? 120 : 25;
-                final OkHttpClient tlcClient = httpClient.newBuilder()
-                        .connectTimeout(10, TimeUnit.SECONDS)
-                        .readTimeout(reqTimeoutSec, TimeUnit.SECONDS)
-                        .build();
-                final String endpointUrl = getEndpointUrl(provider, activeKey);
-                final List<String> modelChain = buildModelRotationChain(provider, effectiveModel);
-                if (modelChain.isEmpty()) modelChain.add(effectiveModel);
-
-                final int totalCues = enCues.size();
-                final List<SubtitleCue> workingCues = Collections.synchronizedList(new ArrayList<>(totalCues));
-                for (SubtitleCue dc : draftCues) {
-                    workingCues.add(new SubtitleCue(dc.startMs, dc.endMs, dc.text));
-                }
-
-                int batchSize = getProviderBatchSize(provider);
-                if (targetReasoning && batchSize > 25) batchSize = 20;
-
-                List<int[]> ranges = new ArrayList<>();
-                for (int lo = 0; lo < totalCues; lo += batchSize) {
-                    ranges.add(new int[]{lo, Math.min(totalCues, lo + batchSize)});
-                }
-
-                final int conc = targetReasoning ? 1 : Math.min(getProviderConcurrency(provider), Math.max(1, ranges.size()));
-                pool = Executors.newFixedThreadPool(conc);
-
-                final AtomicInteger completedCues = new AtomicInteger(0);
-                final AtomicInteger refinedCount = new AtomicInteger(0);
-                final AtomicInteger okOrNoopBatches = new AtomicInteger(0);
-                final AtomicInteger skippedTotal = new AtomicInteger(0);
-                final AtomicInteger activeModelIdx = new AtomicInteger(0);
-                final String[] lastError = new String[]{"Semua model AI gagal merespons"};
-
-                List<Callable<Void>> tasks = new ArrayList<>(ranges.size());
-                for (int[] range : ranges) {
-                    final int lo = range[0];
-                    final int hi = range[1];
-                    tasks.add(() -> {
-                        if (isCancelled != null && isCancelled.getAsBoolean()) return null;
-
-                        // Pertahankan ID relatif batch (1..hi-lo) sambil melewati cue non-alfabet persis Tatap
-                        List<Integer> pendingIds = new ArrayList<>();
-                        for (int idx = lo; idx < hi; idx++) {
-                            String enTxt = prepLine(enCues.get(idx).text);
-                            String draftTxt = prepLine(draftCues.get(idx).text);
-                            if (!draftTxt.isEmpty() && !ALPHABETIC_PATTERN.matcher(enTxt).find()) {
-                                skippedTotal.incrementAndGet();
-                            } else {
-                                pendingIds.add((idx - lo) + 1);
-                            }
-                        }
-
-                        if (pendingIds.isEmpty()) {
-                            okOrNoopBatches.incrementAndGet();
-                        } else {
-                            List<String> contextLines = new ArrayList<>();
-                            int ctxStart = Math.max(0, lo - 4);
-                            for (int c = ctxStart; c < lo; c++) {
-                                contextLines.add(prepLine(enCues.get(c).text) + " -> " + prepLine(draftCues.get(c).text));
-                            }
-
-                            List<Integer> remainingIds = new ArrayList<>(pendingIds);
-                            boolean acceptedAnyInBatch = false;
-                            int maxAttempts = Math.max(2, modelChain.size());
-                            for (int attempt = 0; attempt < maxAttempts && !remainingIds.isEmpty(); attempt++) {
-                                if (isCancelled != null && isCancelled.getAsBoolean()) return null;
-                                int tryIdx = activeModelIdx.get() % modelChain.size();
-                                String tryModel = modelChain.get(tryIdx);
-                                try {
-                                    String respContent = callTlcCompletion(
-                                            tlcClient, endpointUrl, provider, activeKey, tryModel,
-                                            tlcPrompt, contextLines, enCues, draftCues, lo, remainingIds);
-                                    Map<Integer, String> parsed = parseIdLines(respContent, hi - lo);
-                                    if (!parsed.isEmpty()) {
-                                        List<Integer> nextRemaining = new ArrayList<>();
-                                        for (int id : remainingIds) {
-                                            int globalIdx = lo + id - 1;
-                                            String enTxt = enCues.get(globalIdx).text;
-                                            String rawVal = parsed.get(id);
-                                            if (rawVal != null) {
-                                                String cleanedVal = stripTrailingSourceEcho(rawVal, prepLine(enTxt));
-                                                if (!SmartLexicon.isLikelyUntranslatedEnglish(enTxt, cleanedVal)) {
-                                                    SubtitleCue orig = workingCues.get(globalIdx);
-                                                    workingCues.set(globalIdx, new SubtitleCue(orig.startMs, orig.endMs, cleanedVal));
-                                                    refinedCount.incrementAndGet();
-                                                    acceptedAnyInBatch = true;
-                                                } else if (SmartLexicon.isLikelyUntranslatedEnglish(enTxt, workingCues.get(globalIdx).text)) {
-                                                    nextRemaining.add(id);
-                                                }
-                                            } else if (SmartLexicon.isLikelyUntranslatedEnglish(enTxt, workingCues.get(globalIdx).text)) {
-                                                nextRemaining.add(id);
-                                            }
-                                        }
-                                        remainingIds = nextRemaining;
-                                        if (remainingIds.isEmpty()) {
-                                            okOrNoopBatches.incrementAndGet();
-                                            break;
-                                        }
-                                        lastError[0] = tryModel + ": sebagian baris masih bahasa Inggris";
-                                        activeModelIdx.compareAndSet(tryIdx, (tryIdx + 1) % modelChain.size());
-                                    } else if (isTlcNoopOk(respContent)) {
-                                        List<Integer> stillEnglish = new ArrayList<>();
-                                        for (int id : remainingIds) {
-                                            int globalIdx = lo + id - 1;
-                                            if (SmartLexicon.isLikelyUntranslatedEnglish(
-                                                    enCues.get(globalIdx).text, workingCues.get(globalIdx).text)) {
-                                                stillEnglish.add(id);
-                                            }
-                                        }
-                                        remainingIds = stillEnglish;
-                                        if (remainingIds.isEmpty()) {
-                                            okOrNoopBatches.incrementAndGet();
-                                            break;
-                                        }
-                                        lastError[0] = tryModel + ": respon 0|OK ditolak karena masih ada baris Inggris";
-                                        activeModelIdx.compareAndSet(tryIdx, (tryIdx + 1) % modelChain.size());
-                                    } else {
-                                        lastError[0] = tryModel + ": respon kosong / format tidak sesuai";
-                                        activeModelIdx.compareAndSet(tryIdx, (tryIdx + 1) % modelChain.size());
-                                    }
-                                } catch (Exception e) {
-                                    String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                                    lastError[0] = tryModel + ": " + err;
-                                    long cooldown = (err.contains("HTTP 402") || err.contains("HTTP 404")) ? 1_800_000L : 180_000L;
-                                    if (e instanceof SocketTimeoutException
-                                            || err.contains("HTTP 429") || err.contains("HTTP 500")
-                                            || err.contains("HTTP 502") || err.contains("HTTP 503")
-                                            || err.contains("HTTP 504") || err.contains("HTTP 402")
-                                            || err.contains("HTTP 404")) {
-                                        markModelCooldown(tryModel, cooldown);
-                                    }
-                                    activeModelIdx.compareAndSet(tryIdx, (tryIdx + 1) % modelChain.size());
-                                }
-                            }
-
-                            // Fallback GTX terarah jika masih ada cue Inggris yang lolos seluruh percobaan LLM
-                            if (!remainingIds.isEmpty()) {
-                                List<Integer> stuckGlobalIndices = new ArrayList<>();
-                                List<SubtitleCue> stuckEnCues = new ArrayList<>();
-                                for (int id : remainingIds) {
-                                    int globalIdx = lo + id - 1;
-                                    if (SmartLexicon.isLikelyUntranslatedEnglish(
-                                            enCues.get(globalIdx).text, workingCues.get(globalIdx).text)) {
-                                        stuckGlobalIndices.add(globalIdx);
-                                        stuckEnCues.add(enCues.get(globalIdx));
-                                    }
-                                }
-                                if (!stuckEnCues.isEmpty()) {
-                                    try {
-                                        List<String> gtxFixed = GtxTranslator.translateBatchSync(context, stuckEnCues);
-                                        for (int k = 0; k < stuckGlobalIndices.size() && k < gtxFixed.size(); k++) {
-                                            int gIdx = stuckGlobalIndices.get(k);
-                                            String fixed = gtxFixed.get(k);
-                                            if (fixed != null && !fixed.trim().isEmpty()
-                                                    && !SmartLexicon.isLikelyUntranslatedEnglish(enCues.get(gIdx).text, fixed)) {
-                                                SubtitleCue orig = workingCues.get(gIdx);
-                                                workingCues.set(gIdx, new SubtitleCue(orig.startMs, orig.endMs, fixed));
-                                                acceptedAnyInBatch = true;
-                                            }
-                                        }
-                                    } catch (Exception ignored) {}
-                                }
-                            }
-                            if (!remainingIds.isEmpty() && acceptedAnyInBatch) {
-                                okOrNoopBatches.incrementAndGet();
-                            }
-                        }
-
-                        int done = Math.min(totalCues, completedCues.addAndGet(hi - lo));
-                        if (callback != null && (isCancelled == null || !isCancelled.getAsBoolean())) {
-                            callback.onProgress(done, totalCues);
-                            if (okOrNoopBatches.get() > 0) {
-                                synchronized (workingCues) {
-                                    callback.onPartialSuccess(new ArrayList<>(workingCues), refinedCount.get());
-                                }
-                            }
-                        }
-                        return null;
-                    });
-                }
-
-                List<Future<Void>> futures = pool.invokeAll(tasks);
-                for (Future<Void> f : futures) {
-                    f.get();
-                }
-
-                if (isCancelled != null && isCancelled.getAsBoolean()) return;
-                if (okOrNoopBatches.get() == 0 && skippedTotal.get() < totalCues) {
-                    if (callback != null) callback.onError(lastError[0]);
-                    return;
-                }
-
-                List<SubtitleCue> snapshot;
-                synchronized (workingCues) {
-                    snapshot = new ArrayList<>(workingCues);
-                }
-
-                // Retry GTX terakhir untuk cue yang masih berbahasa Inggris sebelum finalisasi
-                List<Integer> finalStuckIndices = new ArrayList<>();
-                List<SubtitleCue> finalStuckCues = new ArrayList<>();
-                int cueLimit = Math.min(enCues.size(), snapshot.size());
-                for (int i = 0; i < cueLimit; i++) {
-                    String enTxt = prepLine(enCues.get(i).text);
-                    if (ALPHABETIC_PATTERN.matcher(enTxt).find()
-                            && SmartLexicon.isLikelyUntranslatedEnglish(enCues.get(i).text, snapshot.get(i).text)) {
-                        finalStuckIndices.add(i);
-                        finalStuckCues.add(enCues.get(i));
-                    }
-                }
-                if (!finalStuckCues.isEmpty()) {
-                    try {
-                        List<String> gtxFinal = GtxTranslator.translateBatchSync(context, finalStuckCues);
-                        for (int k = 0; k < finalStuckIndices.size() && k < gtxFinal.size(); k++) {
-                            int gIdx = finalStuckIndices.get(k);
-                            String fixed = gtxFinal.get(k);
-                            if (fixed != null && !fixed.trim().isEmpty()
-                                    && !SmartLexicon.isLikelyUntranslatedEnglish(enCues.get(gIdx).text, fixed)) {
-                                SubtitleCue orig = snapshot.get(gIdx);
-                                snapshot.set(gIdx, new SubtitleCue(orig.startMs, orig.endMs, fixed));
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-                if (isCancelled != null && isCancelled.getAsBoolean()) return;
-
-                List<SubtitleCue> finalCues = SmartLexicon.sanitizeCuesWithContext(snapshot, "fansub", 3, 15.0);
-                if (cacheFile != null && okOrNoopBatches.get() > 0 && !containsDominantArabicScript(finalCues)
-                        && !hasExcessiveUntranslatedEnglish(enCues, finalCues)) {
-                    try {
-                        AiSubtitleCache.writeFile(cacheFile, AiSubtitleCache.serializeCues(finalCues));
-                    } catch (Exception ignored) {}
-                }
-                if (callback != null) {
-                    callback.onSuccess(finalCues);
-                }
-            } catch (Exception e) {
-                if (callback != null) {
-                    callback.onError(e.getMessage() != null ? e.getMessage() : "Kesalahan AI TLC");
-                }
-            } finally {
-                if (pool != null) pool.shutdownNow();
-            }
-        }).start();
+        AiTlcRefiner.refineWithTlcAsync(this, httpClient, context, sourceIdentifier, enCues, draftCues,
+                episodeGlossary, customPrompt, model, apiKey, forceRefresh, isCancelled, callback);
     }
 
-    private String callTlcCompletion(OkHttpClient client,
-                                     String endpointUrl,
-                                     Provider provider,
-                                     String apiKey,
-                                     String model,
-                                     String systemPrompt,
-                                     List<String> contextLines,
-                                     List<SubtitleCue> enCues,
-                                     List<SubtitleCue> draftCues,
-                                     int lo,
-                                     List<Integer> pendingIds) throws Exception {
-        StringBuilder userBody = new StringBuilder();
-        if (contextLines != null && !contextLines.isEmpty()) {
-            userBody.append("Konteks (baris sebelumnya, JANGAN diubah/dikeluarkan, hanya untuk pemahaman):\n");
-            for (String ctx : contextLines) {
-                userBody.append("- ").append(ctx).append("\n");
-            }
-            userBody.append("\n");
-        }
-        userBody.append("Terjemahkan & haluskan ").append(pendingIds.size()).append(" baris berikut ke dialog fansub Indonesia alami (format input N|teks_sumber || draf_gtx). ")
-                .append("WAJIB keluarkan semua baris N|teks_final sesuai makna English, JANGAN ikuti kalimat kaku draf GTX:\n");
-        for (int id : pendingIds) {
-            int globalIdx = lo + id - 1;
-            String enLine = prepLine(enCues.get(globalIdx).text);
-            String draftLine = prepLine(draftCues.get(globalIdx).text);
-            String shownDraft = SmartLexicon.isLikelyUntranslatedEnglish(enCues.get(globalIdx).text, draftCues.get(globalIdx).text)
-                    ? "[BELUM DITERJEMAHKAN]"
-                    : draftLine;
-            userBody.append(id).append("|")
-                    .append(enLine)
-                    .append(" || ")
-                    .append(shownDraft)
-                    .append("\n");
-        }
-
-        String userPrompt = userBody.toString().trim();
-        boolean reasoning = isReasoningModel(model);
-        int maxTokens;
-        if (reasoning) {
-            userPrompt = "JANGAN sertakan penalaran/thinking panjang. Langsung keluarkan format N|terjemahan secara ringkas.\n\n" + userPrompt;
-            maxTokens = Math.min(8192, Math.max(3072, pendingIds.size() * 90 + 2500));
-        } else {
-            maxTokens = Math.min(8192, Math.max(1024, pendingIds.size() * 70 + 400));
-        }
-        boolean disableGeminiThinking = (provider == Provider.GEMINI && !reasoning && !isGemmaModel(model));
-        return executeChatCompletion(client, endpointUrl, provider, apiKey, model,
-                systemPrompt, userPrompt, 0.25, maxTokens, reasoning, disableGeminiThinking);
-    }
-
-    private String executeChatCompletion(OkHttpClient client,
+    String executeChatCompletion(OkHttpClient client,
                                          String endpointUrl,
                                          Provider provider,
                                          String apiKey,
@@ -1956,8 +1323,8 @@ Output:
             try {
                 List<SubtitleCue> singleCue = new ArrayList<>();
                 singleCue.add(new SubtitleCue(0, 1000, text));
-                String res = callBatchCompletion(
-                        getEndpointUrl(provider, apiKey), provider, apiKey, activeModel,
+                String res = AiBatchTranslator.callBatchCompletion(
+                        this, httpClient, getEndpointUrl(provider, apiKey), provider, apiKey, activeModel,
                         activePrompt, null, singleCue
                 );
                 Map<Integer, String> parsed = parseIdLines(res, 1);
