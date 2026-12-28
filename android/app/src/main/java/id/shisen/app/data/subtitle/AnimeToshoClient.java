@@ -44,6 +44,10 @@ public class AnimeToshoClient {
         void onError(String error);
     }
 
+    private static final int MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
+    private static final int MAX_DECOMPRESSED_BYTES = 10 * 1024 * 1024;
+    private static final int XZ_MEMORY_LIMIT_KB = 32 * 1024;
+
     private static final Pattern ATTACHMENT_RE = Pattern.compile(
             "<a[^>]+href=[\"'](/download/\\d+/subs/file/(\\d+))[\"'][^>]*>([^<]+)</a>",
             Pattern.CASE_INSENSITIVE
@@ -271,22 +275,13 @@ public class AnimeToshoClient {
                         return;
                     }
 
-                    byte[] rawBytes = resp.body().bytes();
-                    String rawContent;
-                    if (rawBytes.length >= 6 && rawBytes[0] == (byte) 0xFD && rawBytes[1] == '7' && rawBytes[2] == 'z' && rawBytes[3] == 'X' && rawBytes[4] == 'Z' && rawBytes[5] == 0x00) {
-                        try (java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(rawBytes);
-                             org.tukaani.xz.XZInputStream xzIn = new org.tukaani.xz.XZInputStream(bais);
-                             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
-                            byte[] buf = new byte[8192];
-                            int read;
-                            while ((read = xzIn.read(buf)) != -1) {
-                                baos.write(buf, 0, read);
-                            }
-                            rawContent = baos.toString("UTF-8");
-                        }
-                    } else {
-                        rawContent = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8);
+                    long contentLength = resp.body().contentLength();
+                    if (contentLength > MAX_DOWNLOAD_BYTES) {
+                        if (callback != null) callback.onError("Ukuran subtitle melebihi batas 5 MB");
+                        return;
                     }
+                    byte[] rawBytes = readBounded(resp.body().byteStream(), MAX_DOWNLOAD_BYTES, "Unduhan subtitle");
+                    String rawContent = decodeSubtitlePayload(rawBytes);
 
                     List<SubtitleCue> cues = SubtitleParser.parse(rawContent);
                     if (cues.isEmpty()) {
@@ -306,6 +301,33 @@ public class AnimeToshoClient {
                 if (callback != null) callback.onError("Error mengunduh subtitle: " + e.getMessage());
             }
         }).start();
+    }
+
+    static byte[] readBounded(java.io.InputStream in, int maxBytes, String label) throws java.io.IOException {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new java.io.IOException(label + " melebihi batas " + (maxBytes / (1024 * 1024)) + " MB");
+            }
+            baos.write(buf, 0, read);
+        }
+        return baos.toByteArray();
+    }
+
+    static String decodeSubtitlePayload(byte[] rawBytes) throws java.io.IOException {
+        if (rawBytes.length >= 6 && rawBytes[0] == (byte) 0xFD && rawBytes[1] == '7' && rawBytes[2] == 'z'
+                && rawBytes[3] == 'X' && rawBytes[4] == 'Z' && rawBytes[5] == 0x00) {
+            try (java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(rawBytes);
+                 org.tukaani.xz.XZInputStream xzIn = new org.tukaani.xz.XZInputStream(bais, XZ_MEMORY_LIMIT_KB)) {
+                byte[] decompressed = readBounded(xzIn, MAX_DECOMPRESSED_BYTES, "Dekompresi XZ");
+                return new String(decompressed, java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        return new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     static boolean isAttachmentMatchingEpisode(String label, int targetEpisode, boolean isMovie) {

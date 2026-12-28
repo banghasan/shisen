@@ -36,6 +36,7 @@ class PlayerLayoutController {
     private int landscapeInsetLeft = 0;
     private int landscapeInsetRight = 0;
     private int landscapeInsetBottom = 0;
+    private String lastAppliedSubtitleBg = null;
 
     PlayerLayoutController(PlayerActivity activity) {
         this.activity = activity;
@@ -164,7 +165,7 @@ class PlayerLayoutController {
         if (activity.btnSkipOpEd != null && activity.btnSkipOpEd.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams slp = (ViewGroup.MarginLayoutParams) activity.btnSkipOpEd.getLayoutParams();
             int bottomM = PlayerKeys.isTv()
-                    ? (int) dpToPx(48)
+                    ? (int) dpToPx(controllerVisible ? 96 : 48)
                     : (int) dpToPx(isLandscape ? (controllerVisible ? 118 : 24) : (controllerVisible ? 82 : 16))
                             + (isLandscape ? landscapeInsetBottom : 0);
             int rightM = PlayerKeys.isTv()
@@ -276,9 +277,13 @@ class PlayerLayoutController {
                 if (activity.btnSkipOpEd != null && PlayerKeys.isTv()) {
                     ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) activity.btnSkipOpEd.getLayoutParams();
                     if (lp != null) {
-                        lp.bottomMargin = (int) dpToPx(48);
-                        lp.rightMargin = (int) dpToPx(36);
-                        activity.btnSkipOpEd.setLayoutParams(lp);
+                        int tvBottom = (int) dpToPx(activity.isControllerVisible ? 96 : 48);
+                        int tvRight = (int) dpToPx(36);
+                        if (lp.bottomMargin != tvBottom || lp.rightMargin != tvRight) {
+                            lp.bottomMargin = tvBottom;
+                            lp.rightMargin = tvRight;
+                            activity.btnSkipOpEd.setLayoutParams(lp);
+                        }
                     }
                 }
             } else {
@@ -388,7 +393,8 @@ class PlayerLayoutController {
         String size = AppSettings.getSubtitleSize(activity, isTv);
 
         // 1. Posisi (TV menghormati title-safe area & naik di atas seekbar saat controller tampil)
-        float density = activity.getResources().getDisplayMetrics().density;
+        android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+        float density = dm.density;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) activity.tvSubtitles.getLayoutParams();
         int marginDp;
         if (isTv) {
@@ -398,7 +404,12 @@ class PlayerLayoutController {
             }
             int padH = (int) (18 * density);
             int padV = (int) (8 * density);
-            activity.tvSubtitles.setPadding(padH, padV, padH, padV);
+            if (activity.tvSubtitles.getPaddingLeft() != padH || activity.tvSubtitles.getPaddingTop() != padV
+                    || activity.tvSubtitles.getPaddingRight() != padH || activity.tvSubtitles.getPaddingBottom() != padV) {
+                activity.tvSubtitles.setPadding(padH, padV, padH, padV);
+            }
+        } else if (isPip) {
+            marginDp = 6;
         } else if (isPortraitMobile) {
             marginDp = "high".equals(pos) ? 28 : ("mid".equals(pos) ? 18 : 8);
             if (activity.isControllerVisible) {
@@ -417,27 +428,31 @@ class PlayerLayoutController {
         }
 
         // 2. Latar Belakang
-        if ("transparent".equals(bg)) {
-            activity.tvSubtitles.setBackground(null);
-            activity.tvSubtitles.setShadowLayer(5.0f, 2.0f, 2.0f, 0xFF000000);
-        } else if ("medium".equals(bg)) {
-            activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
-            if (activity.tvSubtitles.getBackground() != null) {
-                activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.55f));
+        String bgKey = ("transparent".equals(bg) || "medium".equals(bg) || "dark".equals(bg)) ? bg : "subtle";
+        if (!bgKey.equals(lastAppliedSubtitleBg)) {
+            lastAppliedSubtitleBg = bgKey;
+            if ("transparent".equals(bgKey)) {
+                activity.tvSubtitles.setBackground(null);
+                activity.tvSubtitles.setShadowLayer(5.0f, 2.0f, 2.0f, 0xFF000000);
+            } else if ("medium".equals(bgKey)) {
+                activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
+                if (activity.tvSubtitles.getBackground() != null) {
+                    activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.55f));
+                }
+                activity.tvSubtitles.setShadowLayer(3.5f, 1.5f, 1.5f, 0xFF000000);
+            } else if ("dark".equals(bgKey)) {
+                activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
+                if (activity.tvSubtitles.getBackground() != null) {
+                    activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.85f));
+                }
+                activity.tvSubtitles.setShadowLayer(2.0f, 1.0f, 1.0f, 0xFF000000);
+            } else { // subtle (30%)
+                activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
+                if (activity.tvSubtitles.getBackground() != null) {
+                    activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.30f));
+                }
+                activity.tvSubtitles.setShadowLayer(4.0f, 1.5f, 1.5f, 0xFF000000);
             }
-            activity.tvSubtitles.setShadowLayer(3.5f, 1.5f, 1.5f, 0xFF000000);
-        } else if ("dark".equals(bg)) {
-            activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
-            if (activity.tvSubtitles.getBackground() != null) {
-                activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.85f));
-            }
-            activity.tvSubtitles.setShadowLayer(2.0f, 1.0f, 1.0f, 0xFF000000);
-        } else { // subtle (30%)
-            activity.tvSubtitles.setBackgroundResource(R.drawable.bg_subtitle_pill);
-            if (activity.tvSubtitles.getBackground() != null) {
-                activity.tvSubtitles.getBackground().setAlpha((int) (255 * 0.30f));
-            }
-            activity.tvSubtitles.setShadowLayer(4.0f, 1.5f, 1.5f, 0xFF000000);
         }
 
         // 3. Ukuran Huruf, Spasi Baris & Lebar Maksimum (10-Foot UI proporsional di TV)
@@ -445,16 +460,33 @@ class PlayerLayoutController {
         float effectiveSp = isPip ? 10f
                 : (isPortraitMobile ? Math.max(11f, baseSp * 0.72f)
                 : (isTv ? Math.min(34f, baseSp * 0.85f) : baseSp));
-        activity.tvSubtitles.setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp);
+        float targetTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, effectiveSp, dm);
+        if (Math.abs(activity.tvSubtitles.getTextSize() - targetTextSizePx) > 0.5f) {
+            activity.tvSubtitles.setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp);
+        }
         if (isTv) {
-            activity.tvSubtitles.setMaxWidth((int) (activity.getResources().getDisplayMetrics().widthPixels * 0.82f));
-            activity.tvSubtitles.setLineSpacing(0f, 1.25f);
+            int maxW = (int) (dm.widthPixels * 0.82f);
+            if (activity.tvSubtitles.getMaxWidth() != maxW) {
+                activity.tvSubtitles.setMaxWidth(maxW);
+            }
+            if (Float.compare(activity.tvSubtitles.getLineSpacingExtra(), 0f) != 0
+                    || Float.compare(activity.tvSubtitles.getLineSpacingMultiplier(), 1.25f) != 0) {
+                activity.tvSubtitles.setLineSpacing(0f, 1.25f);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                activity.tvSubtitles.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
-                activity.tvSubtitles.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+                if (activity.tvSubtitles.getBreakStrategy() != android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED) {
+                    activity.tvSubtitles.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+                }
+                if (activity.tvSubtitles.getHyphenationFrequency() != android.text.Layout.HYPHENATION_FREQUENCY_NONE) {
+                    activity.tvSubtitles.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+                }
             }
         } else {
-            activity.tvSubtitles.setMaxWidth((int) (activity.getResources().getDisplayMetrics().widthPixels * (isPortraitMobile ? 0.90f : 0.85f)));
+            float widthRatio = isPip ? 0.92f : (isPortraitMobile ? 0.90f : 0.85f);
+            int maxW = (int) (dm.widthPixels * widthRatio);
+            if (activity.tvSubtitles.getMaxWidth() != maxW) {
+                activity.tvSubtitles.setMaxWidth(maxW);
+            }
         }
     }
 

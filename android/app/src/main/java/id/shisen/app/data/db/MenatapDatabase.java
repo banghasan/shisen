@@ -244,29 +244,19 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     public PlaybackProgress getEpisodeProgress(String slug, int ep) {
         if (slug == null || slug.isEmpty()) return new PlaybackProgress(0, 0);
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT progress_ms, duration_ms FROM watch_progress WHERE slug = ? AND ep = ?",
-                new String[]{slug, String.valueOf(ep)});
-        if (c != null) {
-            if (c.moveToFirst()) {
-                long prog = c.getLong(0);
-                long dur = c.getLong(1);
-                c.close();
-                return new PlaybackProgress(prog, dur);
+        try (Cursor c = db.rawQuery("SELECT progress_ms, duration_ms FROM watch_progress WHERE slug = ? AND ep = ?",
+                new String[]{slug, String.valueOf(ep)})) {
+            if (c != null && c.moveToFirst()) {
+                return new PlaybackProgress(c.getLong(0), c.getLong(1));
             }
-            c.close();
         }
 
         // Fallback ke history jika slug dan last_ep cocok
-        Cursor cHist = db.rawQuery("SELECT progress_ms, duration_ms FROM history WHERE slug = ? AND last_ep = ?",
-                new String[]{slug, String.valueOf(ep)});
-        if (cHist != null) {
-            if (cHist.moveToFirst()) {
-                long prog = cHist.getLong(0);
-                long dur = cHist.getLong(1);
-                cHist.close();
-                return new PlaybackProgress(prog, dur);
+        try (Cursor cHist = db.rawQuery("SELECT progress_ms, duration_ms FROM history WHERE slug = ? AND last_ep = ?",
+                new String[]{slug, String.valueOf(ep)})) {
+            if (cHist != null && cHist.moveToFirst()) {
+                return new PlaybackProgress(cHist.getLong(0), cHist.getLong(1));
             }
-            cHist.close();
         }
 
         return new PlaybackProgress(0, 0);
@@ -275,16 +265,11 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     public java.util.Map<Integer, PlaybackProgress> getEpisodeProgressMap(String slug) {
         java.util.Map<Integer, PlaybackProgress> map = new java.util.HashMap<>();
         if (slug == null || slug.isEmpty()) return map;
-        Cursor c = getReadableDatabase().rawQuery(
+        try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT ep, progress_ms, duration_ms FROM watch_progress WHERE slug = ?",
-                new String[]{slug});
-        if (c != null) {
-            try {
-                while (c.moveToNext()) {
-                    map.put(c.getInt(0), new PlaybackProgress(c.getLong(1), c.getLong(2)));
-                }
-            } finally {
-                c.close();
+                new String[]{slug})) {
+            while (c != null && c.moveToNext()) {
+                map.put(c.getInt(0), new PlaybackProgress(c.getLong(1), c.getLong(2)));
             }
         }
         return map;
@@ -317,9 +302,8 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     public List<Anime> getHistoryList() {
         List<Anime> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT slug, title, poster, last_ep, progress_ms, duration_ms, updated_at FROM history ORDER BY updated_at DESC LIMIT 50", null);
-        if (c != null) {
-            while (c.moveToNext()) {
+        try (Cursor c = db.rawQuery("SELECT slug, title, poster, last_ep, progress_ms, duration_ms, updated_at FROM history ORDER BY updated_at DESC LIMIT 50", null)) {
+            while (c != null && c.moveToNext()) {
                 Anime a = new Anime();
                 a.slug = c.getString(0);
                 a.title = c.getString(1);
@@ -329,7 +313,6 @@ public class MenatapDatabase extends SQLiteOpenHelper {
                 a.epsCounter = "Ep " + c.getInt(3);
                 list.add(a);
             }
-            c.close();
         }
         return list;
     }
@@ -338,23 +321,19 @@ public class MenatapDatabase extends SQLiteOpenHelper {
 
     public int getLastWatchedEpisode(String slug) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT last_ep FROM history WHERE slug = ?", new String[]{slug});
-        int ep = 0;
-        if (c != null) {
-            if (c.moveToFirst()) {
-                ep = c.getInt(0);
+        try (Cursor c = db.rawQuery("SELECT last_ep FROM history WHERE slug = ?", new String[]{slug})) {
+            if (c != null && c.moveToFirst()) {
+                return c.getInt(0);
             }
-            c.close();
         }
-        return ep;
+        return 0;
     }
 
     public boolean isEpisodeWatched(String slug, int ep) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT 1 FROM watched_eps WHERE slug = ? AND ep = ?", new String[]{slug, String.valueOf(ep)});
-        boolean watched = (c != null && c.moveToFirst());
-        if (c != null) c.close();
-        return watched;
+        try (Cursor c = db.rawQuery("SELECT 1 FROM watched_eps WHERE slug = ? AND ep = ?", new String[]{slug, String.valueOf(ep)})) {
+            return c != null && c.moveToFirst();
+        }
     }
 
     public java.util.Set<Integer> getWatchedEpisodeNumbers(String slug) {
@@ -381,23 +360,35 @@ public class MenatapDatabase extends SQLiteOpenHelper {
 
     public void addBookmark(Anime anime) {
         if (anime == null || anime.slug == null) return;
-        int existingAid = getAniListId(anime.slug);
-        int existingMal = getMalId(anime.slug);
         SQLiteDatabase db = getWritableDatabase();
-        ContentValues cv = new ContentValues();
-        cv.put("slug", anime.slug);
-        String safeTitle = anime.getDisplayTitle(anime.slug);
-        cv.put("title", safeTitle);
-        cv.put("poster", anime.poster != null ? anime.poster : "");
-        cv.put("score", anime.score);
-        cv.put("format", anime.format != null ? anime.format : "TV");
-        cv.put("eps_counter", anime.epsCounter != null ? anime.epsCounter : "-");
-        cv.put("created_at", System.currentTimeMillis());
-        int aid = anime.anilistId > 0 ? anime.anilistId : (anime.id > 0 ? anime.id : existingAid);
-        int mid = anime.idMal > 0 ? anime.idMal : existingMal;
-        if (aid > 0) cv.put("anilist_id", aid);
-        if (mid > 0) cv.put("mal_id", mid);
-        db.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+        db.beginTransaction();
+        try {
+            int existingAid = 0;
+            int existingMal = 0;
+            try (Cursor c = db.rawQuery("SELECT anilist_id, mal_id FROM bookmarks WHERE slug = ?", new String[]{anime.slug})) {
+                if (c != null && c.moveToFirst()) {
+                    existingAid = c.getInt(0);
+                    existingMal = c.getInt(1);
+                }
+            }
+            ContentValues cv = new ContentValues();
+            cv.put("slug", anime.slug);
+            String safeTitle = anime.getDisplayTitle(anime.slug);
+            cv.put("title", safeTitle);
+            cv.put("poster", anime.poster != null ? anime.poster : "");
+            cv.put("score", anime.score);
+            cv.put("format", anime.format != null ? anime.format : "TV");
+            cv.put("eps_counter", anime.epsCounter != null ? anime.epsCounter : "-");
+            cv.put("created_at", System.currentTimeMillis());
+            int aid = anime.anilistId > 0 ? anime.anilistId : (anime.id > 0 ? anime.id : existingAid);
+            int mid = anime.idMal > 0 ? anime.idMal : existingMal;
+            if (aid > 0) cv.put("anilist_id", aid);
+            if (mid > 0) cv.put("mal_id", mid);
+            db.insertWithOnConflict("bookmarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void removeBookmark(String slug) {
@@ -408,18 +399,16 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     public boolean isBookmarked(String slug) {
         if (slug == null || slug.isEmpty()) return false;
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT 1 FROM bookmarks WHERE slug = ? AND title IS NOT NULL AND title != ''", new String[]{slug});
-        boolean exists = (c != null && c.moveToFirst());
-        if (c != null) c.close();
-        return exists;
+        try (Cursor c = db.rawQuery("SELECT 1 FROM bookmarks WHERE slug = ? AND title IS NOT NULL AND title != ''", new String[]{slug})) {
+            return c != null && c.moveToFirst();
+        }
     }
 
     public List<Anime> getBookmarkList() {
         List<Anime> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT slug, title, poster, score, format, eps_counter, anilist_id, mal_id FROM bookmarks WHERE title IS NOT NULL AND title != '' ORDER BY created_at DESC", null);
-        if (c != null) {
-            while (c.moveToNext()) {
+        try (Cursor c = db.rawQuery("SELECT slug, title, poster, score, format, eps_counter, anilist_id, mal_id FROM bookmarks WHERE title IS NOT NULL AND title != '' ORDER BY created_at DESC", null)) {
+            while (c != null && c.moveToNext()) {
                 Anime a = new Anime();
                 a.slug = c.getString(0);
                 a.title = c.getString(1);
@@ -433,7 +422,6 @@ public class MenatapDatabase extends SQLiteOpenHelper {
                 a.isFavorite = true;
                 list.add(a);
             }
-            c.close();
         }
         return list;
     }
@@ -451,28 +439,24 @@ public class MenatapDatabase extends SQLiteOpenHelper {
 
     public String getCache(String key) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT value, expires_at FROM cache_kv WHERE key = ?", new String[]{key});
-        if (c != null && c.moveToFirst()) {
-            long expiresAt = c.getLong(1);
-            if (expiresAt > System.currentTimeMillis()) {
-                String val = c.getString(0);
-                c.close();
-                return val;
+        try (Cursor c = db.rawQuery("SELECT value, expires_at FROM cache_kv WHERE key = ?", new String[]{key})) {
+            if (c != null && c.moveToFirst()) {
+                long expiresAt = c.getLong(1);
+                if (expiresAt > System.currentTimeMillis()) {
+                    return c.getString(0);
+                }
             }
-            c.close();
         }
         return null;
     }
 
     public String getCacheStale(String key) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT value FROM cache_kv WHERE key = ?", new String[]{key});
-        if (c != null && c.moveToFirst()) {
-            String val = c.getString(0);
-            c.close();
-            return val;
+        try (Cursor c = db.rawQuery("SELECT value FROM cache_kv WHERE key = ?", new String[]{key})) {
+            if (c != null && c.moveToFirst()) {
+                return c.getString(0);
+            }
         }
-        if (c != null) c.close();
         return null;
     }
 
@@ -492,14 +476,10 @@ public class MenatapDatabase extends SQLiteOpenHelper {
 
     /** Simpan mapping slug -> anilist_id dan mal_id (saat pertama berhasil dari AniList) */
     public void saveAniListMapping(String slug, int anilistId, int malId) {
+        if (slug == null || slug.isEmpty()) return;
         SQLiteDatabase db = getWritableDatabase();
-        ContentValues cv = new ContentValues();
-        cv.put("anilist_id", anilistId);
-        cv.put("mal_id", malId);
-        // Update jika sudah ada, atau insert jika belum
-        int rows = db.update("bookmarks", cv, "slug = ?", new String[]{slug});
-        if (rows == 0) {
-            // Insert baru karena slug belum ada
+        db.beginTransaction();
+        try {
             ContentValues insertCv = new ContentValues();
             insertCv.put("slug", slug);
             insertCv.put("title", ""); // placeholder title
@@ -510,36 +490,39 @@ public class MenatapDatabase extends SQLiteOpenHelper {
             insertCv.put("created_at", System.currentTimeMillis());
             insertCv.put("anilist_id", anilistId);
             insertCv.put("mal_id", malId);
-            db.insertWithOnConflict("bookmarks", null, insertCv, SQLiteDatabase.CONFLICT_REPLACE);
+            long rowId = db.insertWithOnConflict("bookmarks", null, insertCv, SQLiteDatabase.CONFLICT_IGNORE);
+            if (rowId == -1L) {
+                ContentValues cv = new ContentValues();
+                cv.put("anilist_id", anilistId);
+                cv.put("mal_id", malId);
+                db.update("bookmarks", cv, "slug = ?", new String[]{slug});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 
     /** Dapatkan anilist_id dari slug */
     public int getAniListId(String slug) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT anilist_id FROM bookmarks WHERE slug = ?", new String[]{slug});
-        int id = 0;
-        if (c != null) {
-            if (c.moveToFirst()) {
-                id = c.getInt(0);
+        try (Cursor c = db.rawQuery("SELECT anilist_id FROM bookmarks WHERE slug = ?", new String[]{slug})) {
+            if (c != null && c.moveToFirst()) {
+                return c.getInt(0);
             }
-            c.close();
         }
-        return id;
+        return 0;
     }
 
     /** Dapatkan mal_id dari slug */
     public int getMalId(String slug) {
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT mal_id FROM bookmarks WHERE slug = ?", new String[]{slug});
-        int id = 0;
-        if (c != null) {
-            if (c.moveToFirst()) {
-                id = c.getInt(0);
+        try (Cursor c = db.rawQuery("SELECT mal_id FROM bookmarks WHERE slug = ?", new String[]{slug})) {
+            if (c != null && c.moveToFirst()) {
+                return c.getInt(0);
             }
-            c.close();
         }
-        return id;
+        return 0;
     }
 
     /** Cek apakah ada mapping AniList untuk slug */
@@ -643,26 +626,21 @@ public class MenatapDatabase extends SQLiteOpenHelper {
     public DownloadRecord getDownloadById(String id) {
         if (id == null) return null;
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT * FROM downloads WHERE id = ? LIMIT 1", new String[]{id});
-        DownloadRecord rec = null;
-        if (c != null) {
-            if (c.moveToFirst()) {
-                rec = readDownloadCursor(c);
+        try (Cursor c = db.rawQuery("SELECT * FROM downloads WHERE id = ? LIMIT 1", new String[]{id})) {
+            if (c != null && c.moveToFirst()) {
+                return readDownloadCursor(c);
             }
-            c.close();
         }
-        return rec;
+        return null;
     }
 
     public List<DownloadRecord> getAllDownloads() {
         List<DownloadRecord> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT * FROM downloads ORDER BY updated_at DESC", null);
-        if (c != null) {
-            while (c.moveToNext()) {
+        try (Cursor c = db.rawQuery("SELECT * FROM downloads ORDER BY updated_at DESC", null)) {
+            while (c != null && c.moveToNext()) {
                 list.add(readDownloadCursor(c));
             }
-            c.close();
         }
         return list;
     }
@@ -671,12 +649,10 @@ public class MenatapDatabase extends SQLiteOpenHelper {
         List<DownloadRecord> list = new ArrayList<>();
         if (slug == null) return list;
         SQLiteDatabase db = getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT * FROM downloads WHERE slug = ? ORDER BY ep_number ASC", new String[]{slug});
-        if (c != null) {
-            while (c.moveToNext()) {
+        try (Cursor c = db.rawQuery("SELECT * FROM downloads WHERE slug = ? ORDER BY ep_number ASC", new String[]{slug})) {
+            while (c != null && c.moveToNext()) {
                 list.add(readDownloadCursor(c));
             }
-            c.close();
         }
         return list;
     }

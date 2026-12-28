@@ -561,6 +561,7 @@ public class SettingsViewController {
         TextView tvTitle = dialogView.findViewById(R.id.tv_option_picker_title);
         if (tvTitle != null) tvTitle.setText(titleRes);
         LinearLayout container = dialogView.findViewById(R.id.layout_option_items_container);
+        View selectedRow = null;
         if (container != null) {
             container.removeAllViews();
             for (int i = 0; i < titles.length; i++) {
@@ -582,6 +583,7 @@ public class SettingsViewController {
                     }
                 }
                 if (PlayerKeys.isTv()) TvFocusHelper.attachFocusScale(row, 1.04f);
+                if (isSelected) selectedRow = row;
                 row.setOnClickListener(v -> {
                     HapticHelper.performSelection(v);
                     dialog.dismiss();
@@ -591,12 +593,20 @@ public class SettingsViewController {
             }
         }
         View btnClose = dialogView.findViewById(R.id.btn_close_option_picker);
-        if (btnClose != null) btnClose.setOnClickListener(v -> {
-            HapticHelper.performClick(v);
-            dialog.dismiss();
-        });
+        if (btnClose != null) {
+            if (PlayerKeys.isTv()) TvFocusHelper.attachFocusScale(btnClose, 1.04f);
+            btnClose.setOnClickListener(v -> {
+                HapticHelper.performClick(v);
+                dialog.dismiss();
+            });
+        }
         SystemUiHelper.setupCustomDialogBounds(dialog, host);
         dialog.show();
+        if (PlayerKeys.isTv()) {
+            View focusTarget = selectedRow != null ? selectedRow
+                    : (container != null && container.getChildCount() > 0 ? container.getChildAt(0) : null);
+            if (focusTarget != null) focusTarget.post(focusTarget::requestFocus);
+        }
     }
 
     private void bindOptionPickerRow(View row, int swatchColor, boolean selected, TextView checkView, View swatchView) {

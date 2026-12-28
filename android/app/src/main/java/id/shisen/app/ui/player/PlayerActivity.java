@@ -1051,11 +1051,18 @@ public class PlayerActivity extends AppCompatActivity {
             }
             btnPortraitFullscreen.setText(R.string.player_minimize);
 
-            flPlayerWrapper.setPadding(0, 0, 0, 0);
-            flPlayerWrapper.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-            ));
+            if (flPlayerWrapper.getPaddingLeft() != 0 || flPlayerWrapper.getPaddingTop() != 0
+                    || flPlayerWrapper.getPaddingRight() != 0 || flPlayerWrapper.getPaddingBottom() != 0) {
+                flPlayerWrapper.setPadding(0, 0, 0, 0);
+            }
+            ViewGroup.LayoutParams flp = flPlayerWrapper.getLayoutParams();
+            if (flp == null || flp.width != ViewGroup.LayoutParams.MATCH_PARENT
+                    || flp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                flPlayerWrapper.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                ));
+            }
 
             if (controller != null) {
                 controller.hide(WindowInsetsCompat.Type.systemBars());
@@ -1077,11 +1084,18 @@ public class PlayerActivity extends AppCompatActivity {
             int playerHeight = layoutController.calculatePortraitPlayerHeight(root);
             int topInset = layoutController.getPortraitTopInset();
 
-            flPlayerWrapper.setPadding(0, topInset, 0, 0);
-            flPlayerWrapper.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    playerHeight + topInset
-            ));
+            if (flPlayerWrapper.getPaddingLeft() != 0 || flPlayerWrapper.getPaddingTop() != topInset
+                    || flPlayerWrapper.getPaddingRight() != 0 || flPlayerWrapper.getPaddingBottom() != 0) {
+                flPlayerWrapper.setPadding(0, topInset, 0, 0);
+            }
+            int targetHeight = playerHeight + topInset;
+            ViewGroup.LayoutParams flp = flPlayerWrapper.getLayoutParams();
+            if (flp == null || flp.width != ViewGroup.LayoutParams.MATCH_PARENT || flp.height != targetHeight) {
+                flPlayerWrapper.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        targetHeight
+                ));
+            }
             getWindow().setStatusBarColor(Color.BLACK);
             if (controller != null) {
                 controller.show(WindowInsetsCompat.Type.systemBars());
@@ -1128,9 +1142,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (btnScreenLock != null) btnScreenLock.setVisibility(View.GONE);
             if (hudOsd != null) hudOsd.setVisibility(View.GONE);
             if (hudHoldSpeed != null) hudHoldSpeed.setVisibility(View.GONE);
-            if (tvSubtitles != null) {
-                tvSubtitles.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-            }
+            layoutController.applySubtitleStyle();
         } else {
             gestureController.resetScreenLockedFlag();
             if (playerView != null) {
@@ -1176,6 +1188,7 @@ public class PlayerActivity extends AppCompatActivity {
         episodePanelController.refreshPortraitDownloads();
         episodePanelController.syncProgressMap();
         subtitleSyncController.startSyncLoop();
+        pipHelper.updatePipParams();
     }
 
     @Override
@@ -1199,6 +1212,10 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        isActivityRunning = false;
+        controlsHelper.unregisterTimeTickReceiver(false);
+        episodePanelController.unregisterDownloadListener();
+        subtitleSyncController.stopSyncLoop();
         if (player != null) {
             player.pause();
         }
@@ -1304,15 +1321,25 @@ public class PlayerActivity extends AppCompatActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    public void play() {
+        if (player == null) return;
+        if (player.getPlaybackState() == Player.STATE_IDLE) {
+            player.prepare();
+        }
+        player.play();
+    }
+
+    public void pause() {
+        if (player == null) return;
+        player.pause();
+    }
+
     public void togglePlayPause() {
         if (player == null) return;
         if (player.isPlaying()) {
-            player.pause();
+            pause();
         } else {
-            if (player.getPlaybackState() == Player.STATE_IDLE) {
-                player.prepare();
-            }
-            player.play();
+            play();
         }
     }
 

@@ -1640,7 +1640,9 @@ public class SmartLexicon {
     }
 
     private static final Pattern ASS_TAG_RE = Pattern.compile("\\{\\\\[^}]*\\}");
-    private static final Pattern HTML_TAG_RE = Pattern.compile("<[^>]+>");
+    private static final Pattern HTML_TAG_RE = Pattern.compile("(?i)</?(?:i|b|u|s|font|br|span|p|ruby|rt|rp)\\b[^>]*>");
+    private static final Pattern SENTENCE_CASE_KEEP_UPPER_RE = Pattern.compile(
+            "\\b(?:i|mp|hp|xp|fbi|op|ed|ai|ui|tv|id|ok|vip|npc|rpg|bgm|dna|sos|ceo|ko)\\b");
     private static final Pattern LEAKED_MASK_RE = Pattern.compile("(?:__TERM_\\d+__|\\[\\[TERM_\\d+\\]\\])");
     private static final Pattern SPACE_BEFORE_PUNCT_RE = Pattern.compile("\\s+([,.;!?])");
 
@@ -1727,10 +1729,16 @@ public class SmartLexicon {
                 capNext = false;
             } else {
                 sb.append(ch);
-                if (ch == '.' || ch == '!' || ch == '?' || ch == '\n') capNext = true;
+                if (ch == '.' || ch == '!' || ch == '?') capNext = true;
             }
         }
-        return sb.toString();
+        Matcher m = SENTENCE_CASE_KEEP_UPPER_RE.matcher(sb.toString());
+        StringBuffer out = new StringBuffer(sb.length());
+        while (m.find()) {
+            m.appendReplacement(out, m.group().toUpperCase(Locale.US));
+        }
+        m.appendTail(out);
+        return out.toString();
     }
 
     private static String matchLeadingCapitalization(String src, String dst) {

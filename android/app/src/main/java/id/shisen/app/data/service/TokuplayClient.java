@@ -20,6 +20,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -74,6 +76,12 @@ public class TokuplayClient {
 
     private static final String FULL_INDEX_CACHE_KEY = "tokuplay_full_index";
     private static final Object FULL_INDEX_LOCK = new Object();
+    // Executor khusus sub-halaman agar tidak deadlock starvation dengan HttpClientProvider.getExecutor()
+    private static final ExecutorService PAGE_EXECUTOR = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "tokuplay-page");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static final Map<String, TimedFeed> FEED_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, TimedEpisodes> EPISODE_CACHE = new ConcurrentHashMap<>();
@@ -256,23 +264,26 @@ public class TokuplayClient {
             callback.onSuccess(new ArrayList<>(mem.items));
             return;
         }
-        if (context != null) {
-            FeedCache.CachePayload disk = FeedCache.getInstance(context).getImmediate(cacheKey);
-            if (disk != null && !disk.items.isEmpty()) {
-                FEED_CACHE.put(cacheKey, new TimedFeed(disk.items));
-                callback.onSuccess(new ArrayList<>(disk.items));
-                if (!FeedCache.isRevalidationNeeded(disk)) {
-                    return;
+        HttpClientProvider.execute(() -> {
+            boolean deliveredDisk = false;
+            if (context != null) {
+                FeedCache.CachePayload disk = FeedCache.getInstance(context).getImmediate(cacheKey);
+                if (disk != null && !disk.items.isEmpty()) {
+                    FEED_CACHE.put(cacheKey, new TimedFeed(disk.items));
+                    callback.onSuccess(new ArrayList<>(disk.items));
+                    deliveredDisk = true;
+                    if (!FeedCache.isRevalidationNeeded(disk)) {
+                        return;
+                    }
                 }
             }
-        }
-
-        HttpClientProvider.execute(() -> {
             try {
                 List<Anime> list = getCatalogSync(context, category, page);
                 callback.onSuccess(list);
             } catch (Throwable t) {
-                callback.onError(t);
+                if (!deliveredDisk) {
+                    callback.onError(t);
+                }
             }
         });
     }
@@ -360,7 +371,7 @@ public class TokuplayClient {
                 final int startIndex = (p - 1) * PAGE_SIZE + 1;
                 final String url = host + "/feeds/posts/default?start-index=" + startIndex
                         + "&max-results=" + PAGE_SIZE + "&alt=json";
-                futures.add(HttpClientProvider.getExecutor().submit((Callable<List<Anime>>) () ->
+                futures.add(PAGE_EXECUTOR.submit((Callable<List<Anime>>) () ->
                         parseFeedEntries(context, httpGet(url, null))));
             }
 
@@ -369,7 +380,7 @@ public class TokuplayClient {
             Throwable firstError = null;
             for (Future<List<Anime>> f : futures) {
                 try {
-                    List<Anime> batch = f.get();
+                    List<Anime> batch = f.get(20, TimeUnit.SECONDS);
                     lastBatchSize = batch.size();
                     for (Anime a : batch) {
                         if (a != null && a.slug != null && !merged.containsKey(a.slug)) {
@@ -377,6 +388,8 @@ public class TokuplayClient {
                         }
                     }
                 } catch (Throwable t) {
+                    f.cancel(true);
+                    lastBatchSize = 0;
                     if (firstError == null) firstError = t;
                 }
             }
@@ -385,9 +398,9 @@ public class TokuplayClient {
                 throw new IOException("Gagal memuat indeks penuh Tokusatsu: " + firstError.getMessage(), firstError);
             }
 
-            // Jika katalog bertambah > 600 entri, lanjutkan halaman berikutnya
+            // Jika katalog bertambah > 600 entri, lanjutkan halaman berikutnya hanya bila halaman 1-4 lengkap
             int nextPage = 5;
-            while (lastBatchSize >= PAGE_SIZE && nextPage <= 10) {
+            while (firstError == null && lastBatchSize >= PAGE_SIZE && nextPage <= 10) {
                 int startIndex = (nextPage - 1) * PAGE_SIZE + 1;
                 String url = host + "/feeds/posts/default?start-index=" + startIndex
                         + "&max-results=" + PAGE_SIZE + "&alt=json";
@@ -402,7 +415,7 @@ public class TokuplayClient {
             }
 
             List<Anime> all = new ArrayList<>(merged.values());
-            if (!all.isEmpty()) {
+            if (!all.isEmpty() && firstError == null) {
                 FEED_CACHE.put(FULL_INDEX_CACHE_KEY, new TimedFeed(all));
                 if (context != null) {
                     FeedCache.getInstance(context).put(FULL_INDEX_CACHE_KEY, all, false, all.size());

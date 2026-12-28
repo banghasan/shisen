@@ -38,6 +38,7 @@ class PlayerPipHelper {
 
     boolean isPipSupported() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !PlayerKeys.isTv()
                 && activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
     }
 

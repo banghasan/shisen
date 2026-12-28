@@ -49,6 +49,7 @@ class DetailEpisodeGridController {
     private final ExecutorService dbIo;
 
     private int selectedRangeIndex = 0;
+    private boolean hasExplicitRangeSelection = false;
 
     DetailEpisodeGridController(DetailActivity host, Handler mainHandler, ExecutorService dbIo) {
         this.host = host;
@@ -163,14 +164,16 @@ class DetailEpisodeGridController {
         }
         if (scrollEpisodeRanges != null) scrollEpisodeRanges.setVisibility(View.VISIBLE);
         int chunkCount = (int) Math.ceil((double) allEpisodeList.size() / RANGE_CHUNK_SIZE);
-        selectedRangeIndex = 0;
-        if (lastWatchedEp > 0) {
-            for (int i = 0; i < chunkCount; i++) {
-                int startNum = i * RANGE_CHUNK_SIZE + 1;
-                int endNum = Math.min((i + 1) * RANGE_CHUNK_SIZE, allEpisodeList.size());
-                if (lastWatchedEp >= startNum && lastWatchedEp <= endNum) {
-                    selectedRangeIndex = i;
-                    break;
+        if (!hasExplicitRangeSelection || selectedRangeIndex < 0 || selectedRangeIndex >= chunkCount) {
+            selectedRangeIndex = 0;
+            if (lastWatchedEp > 0) {
+                for (int i = 0; i < chunkCount; i++) {
+                    int startNum = i * RANGE_CHUNK_SIZE + 1;
+                    int endNum = Math.min((i + 1) * RANGE_CHUNK_SIZE, allEpisodeList.size());
+                    if (lastWatchedEp >= startNum && lastWatchedEp <= endNum) {
+                        selectedRangeIndex = i;
+                        break;
+                    }
                 }
             }
         }
@@ -335,6 +338,7 @@ class DetailEpisodeGridController {
             List<Episode> allEpisodeList,
             List<Episode> episodeList) {
         selectedRangeIndex = rangeIdx;
+        hasExplicitRangeSelection = true;
         if (layoutEpisodeRanges != null) {
             for (int i = 0; i < layoutEpisodeRanges.getChildCount(); i++) {
                 View child = layoutEpisodeRanges.getChildAt(i);

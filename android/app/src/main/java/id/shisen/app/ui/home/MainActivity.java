@@ -1093,10 +1093,17 @@ public class MainActivity extends AppCompatActivity {
         if (parentCard == null || parentCard.getParent() != rvGrid) return false;
         int pos = rvGrid.getChildAdapterPosition(parentCard);
         if (pos < 0) return false;
-        if (gridAdapter != null && gridAdapter.getItemViewType(0) == AnimeAdapter.VIEW_TYPE_HERO) {
-            return pos == 0;
+        int spanCount = layoutChromeHelper.calculateGridSpan();
+        if (gridAdapter != null && gridAdapter.getItemCount() > 0) {
+            int firstType = gridAdapter.getItemViewType(0);
+            if (firstType == AnimeAdapter.VIEW_TYPE_HERO) {
+                return pos == 0;
+            }
+            if (firstType == AnimeAdapter.VIEW_TYPE_HEADER) {
+                return pos <= spanCount;
+            }
         }
-        return pos < layoutChromeHelper.calculateGridSpan();
+        return pos < spanCount;
     }
 
     private boolean focusTopBarControl() {

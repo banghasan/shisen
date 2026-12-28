@@ -339,6 +339,13 @@ class HomeSearchController {
             host.updateSubFilterUI();
             host.loadCurrentFeed();
         }
+
+        if (wasExpanded && PlayerKeys.isTv()) {
+            View activeNav = host.tabModeController.getActiveNavView();
+            if (activeNav != null) {
+                activeNav.post(activeNav::requestFocus);
+            }
+        }
     }
 
     void cancelPendingDebounce() {

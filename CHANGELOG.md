@@ -2,6 +2,18 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.3] - 2026-12-28
+
+### Diperbaiki (42 Temuan Audit & Deep Audit)
+- **Stabilitas DB, Cache, SecureStore & Scrapers (`TokuplayClient`, `MenatapDatabase`, `FeedCache`, `HttpClientProvider`, `SecureStore`, `MiruroClient`, `InternetArchiveClient`, `StreamResolver`, `TitleMatcher`):**
+  - Memutus deadlock thread-pool `TokuplayClient` dengan dedicated `PAGE_EXECUTOR` + timeout, mencegah caching indeks parsial 14 hari, dan memindahkan baca stale disk ke executor.
+  - Menutup seluruh SQLite `Cursor` dengan `try-with-resources`, membungkus `saveAniListMapping` & `addBookmark` dalam transaksi atomik, memakai `diskCache.evictAll()` di `FeedCache.clearAllCache()`, serta menambah leading `\b` pada regex pembersih judul dan trailing `\b1st\s*$` di `TitleMatcher`.
+- **Subtitle, AudioSync & Keamanan Dekompresi (`SubtitleManager`, `SmartLexicon`, `GtxTranslator`, `DeepTranslateClient`, `AnimeToshoClient`, `KitsunekkoClient`, `AudioSpeechSyncEngine`):**
+  - Menyelaraskan ukuran cue `preparedSrcCues` untuk Instant AI TLC, memperbaiki fallback `English (Cadangan)` pasca `onPartialSuccess`, membatasi `HTML_TAG_RE` agar tag non-HTML seperti `<System>` aman, menaikkan batas Stage 3 TLC retry + `maskPattern`, dan validasi ukuran cache v6.
+  - Memperbaiki `SRT_BLOCK_PATTERN` multi-line (`\z`) & failover GTX di `DeepTranslateClient`, batas anti-OOM XZ/ZIP di `AnimeToshoClient`/`KitsunekkoClient`, serta sinkronisasi shutdown/filter & `effectiveSampleRate` di `AudioSpeechSyncEngine`.
+- **Player, PiP Android 12–15, Home, Detail & TV (`PlayerActivity`, `PlayerEngineController`, `PlayerLayoutController`, `PlayerPipHelper`, `PlayerKeys`, `MainActivity`, `HomeFeedRenderHelper`, `HomeSearchController`, `DetailEpisodeGridController`, `DetailEpisodeLoader`, `EpisodeDownloadManager`, `SettingsViewController`):**
+  - Mengaktifkan Auto-Enter PiP Android 12–15 (`updatePipParams()`), pembersihan `isActivityRunning`/receiver/loop di `onStop()`, change-guard penuh di `applySubtitleStyle()` + cabang khusus PiP, serta pemisahan `KEYCODE_MEDIA_PLAY`/`PAUSE`, fokus D-pad TV, dan sinkronisasi `progressPollRunnable` saat migrasi storage.
+
 ## [1.6.2] - 2026-12-28
 
 ### Ditingkatkan

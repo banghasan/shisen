@@ -95,16 +95,19 @@ public class EpisodeDownloadManager {
     private final Runnable progressPollRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!initialized || media3DownloadManager == null) {
-                isPollingProgress = false;
-                return;
+            final List<Download> snapshot;
+            synchronized (EpisodeDownloadManager.this) {
+                if (!initialized || media3DownloadManager == null) {
+                    isPollingProgress = false;
+                    return;
+                }
+                List<Download> current = media3DownloadManager.getCurrentDownloads();
+                if (current.isEmpty()) {
+                    isPollingProgress = false;
+                    return;
+                }
+                snapshot = new ArrayList<>(current);
             }
-            List<Download> current = media3DownloadManager.getCurrentDownloads();
-            if (current.isEmpty()) {
-                isPollingProgress = false;
-                return;
-            }
-            final List<Download> snapshot = new ArrayList<>(current);
             dbExecutor.execute(() -> {
                 MenatapDatabase.getInstance(appContext).runInTransaction(() -> {
                     for (Download d : snapshot) {
@@ -119,10 +122,12 @@ public class EpisodeDownloadManager {
 
     private void ensureProgressPolling() {
         mainHandler.post(() -> {
-            if (isPollingProgress || !initialized || media3DownloadManager == null) return;
-            if (!media3DownloadManager.getCurrentDownloads().isEmpty()) {
-                isPollingProgress = true;
-                mainHandler.postDelayed(progressPollRunnable, 1000L);
+            synchronized (EpisodeDownloadManager.this) {
+                if (isPollingProgress || !initialized || media3DownloadManager == null) return;
+                if (!media3DownloadManager.getCurrentDownloads().isEmpty()) {
+                    isPollingProgress = true;
+                    mainHandler.postDelayed(progressPollRunnable, 1000L);
+                }
             }
         });
     }

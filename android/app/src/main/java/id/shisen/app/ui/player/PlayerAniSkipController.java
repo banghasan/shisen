@@ -3,6 +3,8 @@ package id.shisen.app.ui.player;
 import android.view.View;
 import android.widget.Toast;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import id.shisen.app.R;
 import id.shisen.app.data.model.Episode;
 import id.shisen.app.data.model.StreamSource;
@@ -14,6 +16,7 @@ import id.shisen.app.util.HapticHelper;
 class PlayerAniSkipController {
 
     private final PlayerActivity activity;
+    private final AtomicInteger loadSeq = new AtomicInteger(0);
     private volatile AniSkipClient.SkipResult currentSkipTimes;
     private boolean hasAutoSkippedIntro = false;
     private boolean hasAutoSkippedOutro = false;
@@ -40,6 +43,7 @@ class PlayerAniSkipController {
     }
 
     void resetForNewEpisode() {
+        loadSeq.incrementAndGet();
         if (activity.btnSkipOpEd != null) {
             activity.btnSkipOpEd.setVisibility(View.GONE);
         }
@@ -59,10 +63,12 @@ class PlayerAniSkipController {
         }
 
         // Fetch AniSkip only when streaming anime online (bypass untuk Tokuplay)
+        final int seq = loadSeq.incrementAndGet();
         if (!isOfflinePlayback && !isTokuplay && activity.anime != null && activity.anime.idMal > 0 && ep != null) {
             AniSkipClient.getSkipTimes(activity.anime.idMal, ep.number, 1420, new AniSkipClient.Callback() {
                 @Override
                 public void onSuccess(AniSkipClient.SkipResult result) {
+                    if (loadSeq.get() != seq) return;
                     if (result != null && (result.intro != null || result.outro != null)) {
                         currentSkipTimes = result;
                         if (activity.audioSyncEngine != null) {

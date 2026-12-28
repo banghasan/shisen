@@ -126,7 +126,9 @@ public class GtxTranslator {
                     try {
                         String jsonStr = readFile(cacheFile);
                         List<SubtitleCue> cachedCues = deserializeCues(jsonStr);
-                        if (!cachedCues.isEmpty() && !AiSubtitleService.containsDominantArabicScript(cachedCues)) {
+                        if (cachedCues.size() != workCues.size() || AiSubtitleService.containsDominantArabicScript(cachedCues)) {
+                            cacheFile.delete();
+                        } else if (!cachedCues.isEmpty()) {
                             int untranslated = countUntranslatedCues(workCues, cachedCues, isEnglishSource);
                             boolean isCorruptEnglishCache = !workCues.isEmpty() && (untranslated * 100 / workCues.size() > 20);
                             if (isCorruptEnglishCache) {
@@ -135,8 +137,6 @@ public class GtxTranslator {
                                 if (callback != null) callback.onSuccess(cachedCues);
                                 return;
                             }
-                        } else if (AiSubtitleService.containsDominantArabicScript(cachedCues)) {
-                            cacheFile.delete();
                         }
                     } catch (Exception ignored) {}
                 }
@@ -224,15 +224,14 @@ public class GtxTranslator {
                 List<Integer> retryIndices = isEnglishSource
                         ? SmartLexicon.findTlcRetryIndices(workCues, translated)
                         : new ArrayList<>();
-                if (!retryIndices.isEmpty() && retryIndices.size() <= Math.max(5, workCues.size() / 4)) {
-                    Map<String, String> emptyCanon = new HashMap<>();
+                if (!retryIndices.isEmpty() && retryIndices.size() <= Math.max(5, workCues.size() / 2)) {
                     for (int rStart = 0; rStart < retryIndices.size(); rStart += RETRY_CHUNK_SIZE) {
                         int rEnd = Math.min(rStart + RETRY_CHUNK_SIZE, retryIndices.size());
                         List<SubtitleCue> retryBatch = new ArrayList<>(rEnd - rStart);
                         for (int ri = rStart; ri < rEnd; ri++) {
                             retryBatch.add(workCues.get(retryIndices.get(ri)));
                         }
-                        List<String> retried = translateBatch(client, retryBatch, null, emptyCanon, resolvedSourceLang);
+                        List<String> retried = translateBatch(client, retryBatch, maskPattern, canonicalLookup, resolvedSourceLang);
                         for (int ri = 0; ri < retried.size() && (rStart + ri) < retryIndices.size(); ri++) {
                             String fixed = retried.get(ri);
                             int origIdx = retryIndices.get(rStart + ri);

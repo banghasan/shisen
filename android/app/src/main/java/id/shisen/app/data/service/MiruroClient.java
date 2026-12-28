@@ -462,7 +462,7 @@ public class MiruroClient {
                 }
             }
             return probeSegmentRange(probeClient, firstUri, headers);
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
             Log.w(TAG, "Probe HLS error untuk " + hlsUrl + ": " + e.getMessage());
             return false;
         }

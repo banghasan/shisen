@@ -287,6 +287,7 @@ class PlayerEngineController {
             @Override
             public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
                 activity.layoutController.applyEffectiveResizeMode();
+                activity.pipHelper.updatePipParams();
             }
 
             @Override
@@ -338,6 +339,7 @@ class PlayerEngineController {
                     activity.controlsHelper.stopProgressTracker();
                     activity.historySyncHelper.saveCurrentPlayback();
                 }
+                activity.pipHelper.updatePipParams();
             }
 
             @Override
@@ -451,7 +453,10 @@ class PlayerEngineController {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(activity, android.Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
-                if (postNotificationLauncher != null) {
+                android.content.SharedPreferences prefs =
+                        activity.getSharedPreferences("menatap_player_prefs", Context.MODE_PRIVATE);
+                if (!prefs.getBoolean("pref_notif_perm_requested", false) && postNotificationLauncher != null) {
+                    prefs.edit().putBoolean("pref_notif_perm_requested", true).apply();
                     postNotificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS);
                     return;
                 }
@@ -505,14 +510,14 @@ class PlayerEngineController {
         if (activity.playerView != null) {
             activity.playerView.setPlayer(null);
         }
-        if (activity.audioSyncEngine != null) {
-            activity.audioSyncEngine.shutdown();
-            activity.audioSyncEngine = null;
-        }
         if (activity.player != null) {
             activity.player.release();
             activity.player = null;
             forwardingPlayer = null;
+        }
+        if (activity.audioSyncEngine != null) {
+            activity.audioSyncEngine.shutdown();
+            activity.audioSyncEngine = null;
         }
     }
 

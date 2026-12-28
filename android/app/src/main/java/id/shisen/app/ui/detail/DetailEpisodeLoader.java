@@ -144,37 +144,38 @@ public class DetailEpisodeLoader {
                     mainHandler.post(() -> {
                         if (!host.isFinishing() && !host.isDestroyed()) host.triggerAutoPlayIfPending();
                     });
-                    return;
-                }
+                } else {
+                    // Jika anime tamat (FINISHED) dan memiliki epId Miruro valid -> skip scraping 100%!
+                    if ("FINISHED".equalsIgnoreCase(anime.status) && hasMiruroEpIds && cachedEps.size() >= safeAiredCount) {
+                        mainHandler.post(() -> {
+                            if (!host.isFinishing() && !host.isDestroyed()) host.triggerAutoPlayIfPending();
+                        });
+                        return;
+                    }
 
-                // Jika anime tamat (FINISHED) dan memiliki epId Miruro valid -> skip scraping 100%!
-                if ("FINISHED".equalsIgnoreCase(anime.status) && hasMiruroEpIds && cachedEps.size() >= safeAiredCount) {
-                    mainHandler.post(() -> {
-                        if (!host.isFinishing() && !host.isDestroyed()) host.triggerAutoPlayIfPending();
-                    });
-                    return;
-                }
-
-                // Jika anime on-going, cache sudah lengkap hingga episode terakhir tayang, dan belum jam rilis berikutnya -> skip!
-                long nowSec = System.currentTimeMillis() / 1000L;
-                if (cachedEps.size() >= safeAiredCount && anime.airingAt > 0 && nowSec < anime.airingAt && hasMiruroEpIds) {
-                    mainHandler.post(() -> {
-                        if (!host.isFinishing() && !host.isDestroyed()) host.triggerAutoPlayIfPending();
-                    });
-                    return;
+                    // Jika anime on-going, cache sudah lengkap hingga episode terakhir tayang, dan belum jam rilis berikutnya -> skip!
+                    long nowSec = System.currentTimeMillis() / 1000L;
+                    if (cachedEps.size() >= safeAiredCount && anime.airingAt > 0 && nowSec < anime.airingAt && hasMiruroEpIds) {
+                        mainHandler.post(() -> {
+                            if (!host.isFinishing() && !host.isDestroyed()) host.triggerAutoPlayIfPending();
+                        });
+                        return;
+                    }
                 }
             }
 
             if (host.isTokuplay()) {
-                List<Episode> localTokuEps = mergeCompletedLocalDownloads(null, anime.slug, localDls);
-                mainHandler.post(() -> {
-                    if (host.isFinishing() || host.isDestroyed()) return;
-                    if (!localTokuEps.isEmpty()) {
-                        host.setupEpisodeData(localTokuEps);
-                        host.triggerAutoPlayIfPending();
-                    }
-                    setEpisodesLoadingVisible(true);
-                });
+                if (!hasCachedEps) {
+                    List<Episode> localTokuEps = mergeCompletedLocalDownloads(null, anime.slug, localDls);
+                    mainHandler.post(() -> {
+                        if (host.isFinishing() || host.isDestroyed()) return;
+                        if (!localTokuEps.isEmpty()) {
+                            host.setupEpisodeData(localTokuEps);
+                            host.triggerAutoPlayIfPending();
+                        }
+                        setEpisodesLoadingVisible(true);
+                    });
+                }
                 TokuplayClient.getEpisodes(host, anime.slug, new TokuplayClient.Callback<List<Episode>>() {
                     @Override
                     public void onSuccess(List<Episode> episodes) {
@@ -356,34 +357,34 @@ public class DetailEpisodeLoader {
         });
     }
 
+    private void finishEpisodesLoading() {
+        mainHandler.post(() -> {
+            if (host.isFinishing() || host.isDestroyed()) return;
+            setEpisodesLoadingVisible(false);
+            host.triggerAutoPlayIfPending();
+        });
+    }
+
     // TIER 4 Fallback: Otakudesu
     private void fetchOtakudesuFallback() {
         Anime anime = host.getAnime();
         String rawTitle = (anime != null && anime.romajiTitle != null && !anime.romajiTitle.isEmpty() && !"null".equalsIgnoreCase(anime.romajiTitle))
                 ? anime.romajiTitle : (anime != null ? anime.title : null);
         if (rawTitle == null || rawTitle.trim().isEmpty() || "null".equalsIgnoreCase(rawTitle.trim())) {
-            mainHandler.post(() -> {
-                if (host.isFinishing() || host.isDestroyed()) return;
-                setEpisodesLoadingVisible(false);
-                host.triggerAutoPlayIfPending();
-            });
+            finishEpisodesLoading();
             return;
         }
-        String cleaned = rawTitle.replaceAll("(?i)(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
+        String cleaned = rawTitle.replaceAll("(?i)\\b(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
         final String searchTitle = cleaned.isEmpty() ? rawTitle.trim() : cleaned;
 
         OtakudesuScraper.searchAnime(searchTitle, new OtakudesuScraper.Callback<List<Anime>>() {
             @Override
             public void onSuccess(List<Anime> results) {
-                mainHandler.post(() -> {
-                    if (host.isFinishing() || host.isDestroyed()) return;
-                    setEpisodesLoadingVisible(false);
-                });
                 if (host.isFinishing() || host.isDestroyed()) return;
                 if (results != null && !results.isEmpty()) {
                     String matchedSlug = TitleMatcher.pickBestSlug(results, anime, anime.title, anime.romajiTitle);
                     if (matchedSlug == null) {
-                        mainHandler.post(host::triggerAutoPlayIfPending);
+                        finishEpisodesLoading();
                         return;
                     }
                     OtakudesuScraper.getEpisodes(matchedSlug, new OtakudesuScraper.Callback<List<Episode>>() {
@@ -394,27 +395,23 @@ public class DetailEpisodeLoader {
                             if (!filtered.isEmpty()) {
                                 applyLoadedEpisodes(null, filtered);
                             } else {
-                                mainHandler.post(host::triggerAutoPlayIfPending);
+                                finishEpisodesLoading();
                             }
                         }
 
                         @Override
                         public void onError(Throwable t) {
-                            mainHandler.post(host::triggerAutoPlayIfPending);
+                            finishEpisodesLoading();
                         }
                     });
                 } else {
-                    mainHandler.post(host::triggerAutoPlayIfPending);
+                    finishEpisodesLoading();
                 }
             }
 
             @Override
             public void onError(Throwable t) {
-                mainHandler.post(() -> {
-                    if (host.isFinishing() || host.isDestroyed()) return;
-                    setEpisodesLoadingVisible(false);
-                    host.triggerAutoPlayIfPending();
-                });
+                finishEpisodesLoading();
             }
         });
     }

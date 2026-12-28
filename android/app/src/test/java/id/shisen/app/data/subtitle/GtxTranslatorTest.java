@@ -139,4 +139,68 @@ public class GtxTranslatorTest {
         assertEquals("Jangan takut!", resultHolder[0].get(2).text);
         assertTrue(resultHolder[0].get(3).text.contains("Mau pergi"));
     }
+
+    @Test
+    public void testStage3TlcRetryHandlesUpToHalfCues() throws Exception {
+        // 12 cue: 6 valid Indonesia + 6 masih English (50%, dulu ditolak oleh batas max(5, 12/4)=5)
+        StringBuilder pass1 = new StringBuilder("[\"");
+        for (int i = 0; i < 6; i++) {
+            pass1.append("<p id=\\\"").append(i).append("\\\">Aku siap bertarung sekarang!</p>");
+        }
+        for (int i = 6; i < 12; i++) {
+            pass1.append("<p id=\\\"").append(i).append("\\\">Where are you going right now?</p>");
+        }
+        pass1.append("\"]");
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(pass1.toString()));
+        // Sub-chunk retry dalam translateBatch (6 cue = chunk 5 + chunk 1, masing-masing 2 endpoint)
+        StringBuilder chunk5En = new StringBuilder("[\"");
+        for (int i = 0; i < 5; i++) {
+            chunk5En.append("<p id=\\\"").append(i).append("\\\">Where are you going right now?</p>");
+        }
+        chunk5En.append("\"]");
+        String chunk1En = "[\"<p id=\\\"0\\\">Where are you going right now?</p>\"]";
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk5En.toString()));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk5En.toString()));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk1En));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk1En));
+        // Stage 3 TLC retry (6 cue <= max(5, 12/2), chunk 5 + chunk 1) mengembalikan terjemahan Indonesia
+        StringBuilder chunk5Id = new StringBuilder("[\"");
+        for (int i = 0; i < 5; i++) {
+            chunk5Id.append("<p id=\\\"").append(i).append("\\\">Mau pergi ke mana kamu sekarang?</p>");
+        }
+        chunk5Id.append("\"]");
+        String chunk1Id = "[\"<p id=\\\"0\\\">Mau pergi ke mana kamu sekarang?</p>\"]";
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk5Id.toString()));
+        server.enqueue(new MockResponse().setResponseCode(200).setBody(chunk1Id));
+
+        List<SubtitleCue> input = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            input.add(new SubtitleCue(i * 1000L, (i + 1) * 1000L, "I am ready to fight now!"));
+        }
+        for (int i = 6; i < 12; i++) {
+            input.add(new SubtitleCue(i * 1000L, (i + 1) * 1000L, "Where are you going right now?"));
+        }
+
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final List<SubtitleCue>[] resultHolder = new List[1];
+        final String[] errHolder = new String[1];
+
+        GtxTranslator.translateAsync(null, "test_tlc_half_limit", input, null, "en", true, new GtxTranslator.TranslateCallback() {
+            @Override public void onProgress(int progress, int total) {}
+            @Override public void onSuccess(List<SubtitleCue> translatedCues) {
+                resultHolder[0] = translatedCues;
+                latch.countDown();
+            }
+            @Override public void onError(String error) {
+                errHolder[0] = error;
+                latch.countDown();
+            }
+        });
+
+        assertTrue(latch.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        assertNull(errHolder[0]);
+        assertNotNull(resultHolder[0]);
+        assertEquals(12, resultHolder[0].size());
+        assertTrue(resultHolder[0].get(11).text.contains("Mau pergi"));
+    }
 }

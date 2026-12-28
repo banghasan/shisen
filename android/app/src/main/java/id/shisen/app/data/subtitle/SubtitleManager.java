@@ -367,6 +367,9 @@ public class SubtitleManager {
                 ? SmartLexicon.extractCandidateTerms(enCues, 40)
                 : null;
         GtxTranslator.translateAsync(context, sourceUrl, enCues, episodeGlossary, sourceLang, forceRefresh, new GtxTranslator.TranslateCallback() {
+            private boolean hasFinalSuccess = false;
+            private boolean isPartialOnly = false;
+
             @Override
             public void onProgress(int progress, int total) {
                 if (loadId != currentLoadId.get()) return;
@@ -382,10 +385,11 @@ public class SubtitleManager {
             public void onPartialSuccess(List<SubtitleCue> partialCues) {
                 if (loadId != currentLoadId.get()) return;
                 synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
+                    if (loadId != currentLoadId.get() || hasFinalSuccess) return;
                     if ("id".equals(activeLanguage) && ("smart_merge".equals(activeEngine) || "ai".equals(activeEngine))) {
                         setActiveCues(partialCues);
                         activeLabel = "Bahasa Indonesia [Smart Lexicon]";
+                        isPartialOnly = true;
                     }
                 }
             }
@@ -395,6 +399,8 @@ public class SubtitleManager {
                 if (loadId != currentLoadId.get()) return;
                 synchronized (SubtitleManager.this) {
                     if (loadId != currentLoadId.get()) return;
+                    hasFinalSuccess = true;
+                    isPartialOnly = false;
                     setActiveCues(translatedCues);
                     activeLabel = "Bahasa Indonesia [Smart Lexicon]";
                     activeLanguage = "id";
@@ -407,8 +413,9 @@ public class SubtitleManager {
             public void onError(String error) {
                 if (loadId != currentLoadId.get()) return;
                 synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
-                    if (activeCues.isEmpty() && !enCues.isEmpty() && "en".equalsIgnoreCase(sourceLang)) {
+                    if (loadId != currentLoadId.get() || hasFinalSuccess) return;
+                    if ((activeCues.isEmpty() || isPartialOnly) && !enCues.isEmpty() && "en".equalsIgnoreCase(sourceLang)) {
+                        isPartialOnly = false;
                         setActiveCues(new ArrayList<>(enCues));
                         activeLabel = "English (Cadangan)";
                         activeLanguage = "en";
@@ -474,16 +481,19 @@ public class SubtitleManager {
 
     private void startAiPipelineFromSourceCues(List<SubtitleCue> srcCues, String sourceUrl, String sourceLang, boolean hasByokKey,
                                                String activeCustomPrompt, boolean forceRefresh, int loadId) {
+        final List<SubtitleCue> preparedRaw = SmartLexicon.prepareCuesForTranslation(srcCues);
+        final List<SubtitleCue> preparedSrcCues = preparedRaw.isEmpty() ? srcCues : preparedRaw;
+
         if (hasByokKey && !forceRefresh && AiSubtitleService.hasInstantAiCache(context, sourceUrl, null, activeCustomPrompt)) {
-            runInstantAiTlc(srcCues, null, null, sourceUrl, forceRefresh, loadId, false);
+            runInstantAiTlc(preparedSrcCues, null, null, sourceUrl, forceRefresh, loadId, false);
             return;
         }
 
         final List<String> episodeGlossary = "en".equalsIgnoreCase(sourceLang)
-                ? SmartLexicon.extractCandidateTerms(srcCues, 40)
+                ? SmartLexicon.extractCandidateTerms(preparedSrcCues, 40)
                 : new ArrayList<>();
         if (listener != null) listener.onSubtitleLoading("Instant AI (GTX+ 0%)...");
-        GtxTranslator.translateAsync(context, sourceUrl, srcCues, episodeGlossary, sourceLang, forceRefresh, new GtxTranslator.TranslateCallback() {
+        GtxTranslator.translateAsync(context, sourceUrl, preparedSrcCues, episodeGlossary, sourceLang, forceRefresh, new GtxTranslator.TranslateCallback() {
             @Override
             public void onProgress(int progress, int total) {
                 if (loadId != currentLoadId.get()) return;
@@ -517,9 +527,9 @@ public class SubtitleManager {
                     if (listener != null && context != null) {
                         listener.onSubtitleStatusToast(context.getString(R.string.player_sub_toast_instant_ai_start));
                     }
-                    runInstantAiTlc(srcCues, gtxCues, episodeGlossary, sourceUrl, forceRefresh, loadId, true);
+                    runInstantAiTlc(preparedSrcCues, gtxCues, episodeGlossary, sourceUrl, forceRefresh, loadId, true);
                 } else {
-                    loadMimicSubtitle(srcCues, sourceUrl, forceRefresh, loadId, true);
+                    loadMimicSubtitle(preparedSrcCues, sourceUrl, forceRefresh, loadId, true);
                 }
             }
 
@@ -527,9 +537,9 @@ public class SubtitleManager {
             public void onError(String error) {
                 if (loadId != currentLoadId.get()) return;
                 if (hasByokKey) {
-                    loadAiSubtitle(srcCues, sourceUrl, forceRefresh, loadId);
+                    loadAiSubtitle(preparedSrcCues, sourceUrl, forceRefresh, loadId);
                 } else {
-                    loadMimicSubtitle(srcCues, sourceUrl, forceRefresh, loadId, false);
+                    loadMimicSubtitle(preparedSrcCues, sourceUrl, forceRefresh, loadId, false);
                 }
             }
         });

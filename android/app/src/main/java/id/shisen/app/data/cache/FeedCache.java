@@ -7,6 +7,7 @@ import id.shisen.app.data.db.MenatapDatabase;
 import id.shisen.app.data.model.Anime;
 import id.shisen.app.data.model.Episode;
 import id.shisen.app.data.service.AniListClient;
+import id.shisen.app.data.service.HttpClientProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -224,8 +225,10 @@ public class FeedCache {
         ioExecutor.execute(() -> {
             try {
                 String jsonStr = serializePayload(payload);
-                long ttlMs = 14L * 24L * 3600L * 1000L; // 14 hari simpanan di SQLite
-                MenatapDatabase.getInstance(context).setCache(key, jsonStr, ttlMs);
+                if (!jsonStr.isEmpty()) {
+                    long ttlMs = 14L * 24L * 3600L * 1000L; // 14 hari simpanan di SQLite
+                    MenatapDatabase.getInstance(context).setCache(key, jsonStr, ttlMs);
+                }
             } catch (Throwable ignored) {}
         });
     }
@@ -305,13 +308,16 @@ public class FeedCache {
 
     public void saveEpisodeList(String slug, List<Episode> episodes) {
         if (slug == null || slug.isEmpty() || episodes == null || episodes.isEmpty()) return;
-        episodesMemoryCache.put(slug, new ArrayList<>(episodes));
+        List<Episode> snapshot = new ArrayList<>(episodes);
+        episodesMemoryCache.put(slug, snapshot);
 
         ioExecutor.execute(() -> {
             try {
-                String jsonStr = serializeEpisodes(episodes);
-                long ttlMs = 30L * 24L * 3600L * 1000L; // 30 hari di SQLite
-                MenatapDatabase.getInstance(context).setCache("detail_eps_v2_" + slug, jsonStr, ttlMs);
+                String jsonStr = serializeEpisodes(snapshot);
+                if (!jsonStr.isEmpty()) {
+                    long ttlMs = 30L * 24L * 3600L * 1000L; // 30 hari di SQLite
+                    MenatapDatabase.getInstance(context).setCache("detail_eps_v2_" + slug, jsonStr, ttlMs);
+                }
             } catch (Throwable ignored) {}
         });
     }
@@ -352,8 +358,10 @@ public class FeedCache {
         ioExecutor.execute(() -> {
             try {
                 String jsonStr = serializeRelations(rel);
-                long ttlMs = 14L * 24L * 3600L * 1000L;
-                MenatapDatabase.getInstance(context).setCache("detail_rel_" + anilistId, jsonStr, ttlMs);
+                if (!jsonStr.isEmpty()) {
+                    long ttlMs = 14L * 24L * 3600L * 1000L;
+                    MenatapDatabase.getInstance(context).setCache("detail_rel_" + anilistId, jsonStr, ttlMs);
+                }
             } catch (Throwable ignored) {}
         });
     }
@@ -378,7 +386,7 @@ public class FeedCache {
         ioExecutor.execute(() -> {
             try {
                 MenatapDatabase.getInstance(context).clearCacheTable();
-                deleteDirContent(new File(context.getCacheDir(), "http_cache"));
+                HttpClientProvider.evictDiskCache();
                 deleteDirContent(new File(context.getCacheDir(), "sub_cache"));
                 deleteDirContent(new File(context.getCacheDir(), "menatap_img_cache"));
             } catch (Throwable ignored) {}

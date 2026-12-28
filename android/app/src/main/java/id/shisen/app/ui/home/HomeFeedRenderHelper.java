@@ -85,6 +85,7 @@ class HomeFeedRenderHelper {
                 renderFeedList(cached.items, cached.hasNextPage, host.currentTab == MainActivity.MainTab.MUSIM ? 35 : 40);
                 boolean needsRevalidate = host.swipeRefresh.isRefreshing() || FeedCache.isRevalidationNeeded(cached);
                 if (!needsRevalidate) {
+                    host.setLoading(false);
                     host.swipeRefresh.setRefreshing(false);
                     return;
                 }
@@ -334,6 +335,7 @@ class HomeFeedRenderHelper {
         if (cached != null && !cached.items.isEmpty()) {
             renderFeedList(cached.items, cached.hasNextPage, 40);
             if (!host.swipeRefresh.isRefreshing() && !FeedCache.isRevalidationNeeded(cached)) {
+                host.setLoading(false);
                 host.swipeRefresh.setRefreshing(false);
                 return;
             }
@@ -471,8 +473,14 @@ class HomeFeedRenderHelper {
             applyPendingTvFocus(true);
         } else {
             host.pendingGridLayoutAnim = false;
-            host.paginationController.setLastPaginationVisible(false);
-            showEmptyState(host.getString(R.string.empty_no_data_title), host.getString(R.string.empty_no_data_desc));
+            if (host.paginationController.getCurrentPage() > 1) {
+                host.paginationController.decrementPage();
+                Toast.makeText(host, R.string.toast_last_page, Toast.LENGTH_SHORT).show();
+                host.updatePaginationUI(0, pageSize, false);
+            } else {
+                host.paginationController.setLastPaginationVisible(false);
+                showEmptyState(host.getString(R.string.empty_no_data_title), host.getString(R.string.empty_no_data_desc));
+            }
         }
     }
 
