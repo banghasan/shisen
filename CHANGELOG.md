@@ -2,6 +2,16 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.0-beta.1] - 2026-12-28
+
+### Diubah (Modularisasi Arsitektur)
+- **Modularisasi 5 God Class Utama:**
+  - `PlayerActivity.java`: Memecah tanggung jawab ke `PlayerLayoutController`, `PlayerGestureController`, `PlayerPipHelper`, dan `PlayerDialogsHelper`.
+  - `MainActivity.java`: Mengekstrak logika feed katalog dan dialog filter ke `HomeFeedCoordinator` dan `CatalogFilterDialogs`.
+  - `DetailActivity.java`: Mengekstrak orkestrasi pemuatan daftar episode ke `DetailEpisodeLoader`.
+  - `AnimeThemeManager.java`: Memisahkan palet warna, drawable adaptif, dan styling dialog tema ke `ThemePaletteRegistry`, `ThemeDrawableFactory`, dan `ThemeDialogStyler`.
+  - `AiSubtitleService.java`: Memisahkan konfigurasi provider dan cache terjemahan ke `AiProviderConfig` dan `AiSubtitleCache`.
+
 ## [1.5.20] - 2026-12-28
 
 ### Diperbaiki & Diperbarui

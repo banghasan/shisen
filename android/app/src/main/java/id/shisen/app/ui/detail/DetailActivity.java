@@ -108,6 +108,7 @@ public class DetailActivity extends AppCompatActivity {
     private static final java.util.concurrent.ExecutorService DETAIL_DB_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final DetailEpisodeLoader episodeLoader = new DetailEpisodeLoader(this, mainHandler);
     private int lastWatchedEp = 0;
     private int lastAppliedThemeVersion = -1;
     private int dbRefreshSeq = 0;
@@ -1246,7 +1247,7 @@ public class DetailActivity extends AppCompatActivity {
         }
     }
 
-    private void setupEpisodeData(List<Episode> fullList) {
+    /* package */ void setupEpisodeData(List<Episode> fullList) {
         allEpisodeList.clear();
         if (fullList != null) {
             allEpisodeList.addAll(fullList);
@@ -1458,35 +1459,22 @@ public class DetailActivity extends AppCompatActivity {
 
     public static List<Episode> mergeCompletedLocalDownloads(List<Episode> baseEpisodes, String slug,
                                                              List<MenatapDatabase.DownloadRecord> localDownloads) {
-        List<Episode> merged = new ArrayList<>();
-        java.util.Set<Integer> existingNums = new java.util.HashSet<>();
-        if (baseEpisodes != null) {
-            for (Episode ep : baseEpisodes) {
-                if (ep != null && existingNums.add(ep.number)) {
-                    merged.add(ep);
-                }
-            }
-        }
-        boolean addedLocal = false;
-        if (localDownloads != null) {
-            for (MenatapDatabase.DownloadRecord rec : localDownloads) {
-                if (rec != null && rec.status == MenatapDatabase.DownloadRecord.STATUS_COMPLETED
-                        && existingNums.add(rec.epNumber)) {
-                    Episode ep = new Episode(rec.epNumber);
-                    ep.slug = (slug != null ? slug : "") + "-episode-" + rec.epNumber;
-                    ep.title = rec.epTitle;
-                    merged.add(ep);
-                    addedLocal = true;
-                }
-            }
-        }
-        if (addedLocal) {
-            java.util.Collections.sort(merged, (a, b) -> Integer.compare(a.number, b.number));
-        }
-        return merged;
+        return DetailEpisodeLoader.mergeCompletedLocalDownloads(baseEpisodes, slug, localDownloads);
     }
 
-    private List<MenatapDatabase.DownloadRecord> getLocalDownloadsForCurrentAnime() {
+    /* package */ Anime getAnime() {
+        return anime;
+    }
+
+    /* package */ ProgressBar getEpisodesLoadingBar() {
+        return pbEpisodesLoading;
+    }
+
+    /* package */ List<Episode> getAllEpisodeList() {
+        return allEpisodeList;
+    }
+
+    /* package */ List<MenatapDatabase.DownloadRecord> getLocalDownloadsForCurrentAnime() {
         if (anime == null || anime.slug == null || anime.slug.isEmpty()) {
             return java.util.Collections.emptyList();
         }
@@ -1494,263 +1482,7 @@ public class DetailActivity extends AppCompatActivity {
     }
 
     private void loadAccurateEpisodes() {
-        FeedCache.syncAiringProgress(anime);
-        boolean isReleasing = "RELEASING".equalsIgnoreCase(anime.status) || "AIRING".equalsIgnoreCase(anime.status);
-        boolean isNotYetReleased = "NOT_YET_RELEASED".equalsIgnoreCase(anime.status) ||
-                (isReleasing && anime.nextAiringEpisode == 1 && anime.airedEpisodesCount == 0);
-        List<MenatapDatabase.DownloadRecord> localDls = getLocalDownloadsForCurrentAnime();
-
-        if (isNotYetReleased) {
-            List<Episode> localOnly = mergeCompletedLocalDownloads(null, anime.slug, localDls);
-            setupEpisodeData(localOnly);
-            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-            if (!localOnly.isEmpty()) {
-                triggerAutoPlayIfPending();
-            }
-            return;
-        }
-
-        // Safe airing count (anti-overflow on on-going anime)
-        int safeAiredCount = 1;
-        if (isReleasing) {
-            if (anime.nextAiringEpisode > 1) {
-                safeAiredCount = anime.nextAiringEpisode - 1;
-            } else if (anime.airedEpisodesCount > 0) {
-                safeAiredCount = anime.airedEpisodesCount;
-            } else {
-                safeAiredCount = 1; // Default to 1 episode until provider confirms more
-            }
-        } else {
-            if ("MOVIE".equalsIgnoreCase(anime.format)) {
-                safeAiredCount = 1;
-            } else if (anime.episodesCount > 0) {
-                safeAiredCount = anime.episodesCount;
-            } else if (anime.airedEpisodesCount > 0) {
-                safeAiredCount = anime.airedEpisodesCount;
-            } else {
-                safeAiredCount = 12;
-            }
-        }
-
-        List<Episode> cachedEps = FeedCache.getInstance(this).getCachedEpisodes(anime.slug);
-        boolean hasCachedEps = (cachedEps != null && !cachedEps.isEmpty());
-        boolean hasMiruroEpIds = false;
-        if (hasCachedEps) {
-            for (Episode ep : cachedEps) {
-                if (ep != null && ep.epId != null && !ep.epId.isEmpty()
-                        && ("miruro".equalsIgnoreCase(ep.provider) || ep.epId.contains("::"))) {
-                    hasMiruroEpIds = true;
-                    break;
-                }
-            }
-            List<Episode> mergedCached = mergeCompletedLocalDownloads(cachedEps, anime.slug, localDls);
-            anime.airedEpisodesCount = Math.max(anime.airedEpisodesCount, mergedCached.size());
-            setupEpisodeData(mergedCached);
-            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-
-            if (isTokuplay()) {
-                triggerAutoPlayIfPending();
-                return;
-            }
-
-            // Jika anime tamat (FINISHED) dan memiliki epId Miruro valid -> skip scraping 100%!
-            if ("FINISHED".equalsIgnoreCase(anime.status) && hasMiruroEpIds && cachedEps.size() >= safeAiredCount) {
-                triggerAutoPlayIfPending();
-                return;
-            }
-
-            // Jika anime on-going, cache sudah lengkap hingga episode terakhir tayang, dan belum jam rilis berikutnya -> skip!
-            long nowSec = System.currentTimeMillis() / 1000L;
-            if (cachedEps.size() >= safeAiredCount && anime.airingAt > 0 && nowSec < anime.airingAt && hasMiruroEpIds) {
-                triggerAutoPlayIfPending();
-                return;
-            }
-        }
-
-        if (isTokuplay()) {
-            List<Episode> localTokuEps = mergeCompletedLocalDownloads(null, anime.slug, localDls);
-            if (!localTokuEps.isEmpty()) {
-                setupEpisodeData(localTokuEps);
-                triggerAutoPlayIfPending();
-            }
-            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.VISIBLE);
-            TokuplayClient.getEpisodes(this, anime.slug, new TokuplayClient.Callback<List<Episode>>() {
-                @Override
-                public void onSuccess(List<Episode> episodes) {
-                    if (episodes != null && !episodes.isEmpty()) {
-                        applyLoadedEpisodes(null, mergeCompletedLocalDownloads(episodes, anime.slug, localDls));
-                    } else {
-                        mainHandler.post(() -> {
-                            if (isFinishing() || isDestroyed()) return;
-                            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-                        });
-                    }
-                }
-
-                @Override
-                public void onError(Throwable t) {
-                    mainHandler.post(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-                        if (allEpisodeList == null || allEpisodeList.isEmpty()) {
-                            Toast.makeText(DetailActivity.this, R.string.error_load_tokusatsu, Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                }
-            });
-            return;
-        }
-
-        if (!hasCachedEps) {
-            List<Episode> dummyList = new ArrayList<>();
-            for (int i = 1; i <= safeAiredCount; i++) {
-                Episode ep = new Episode(i);
-                ep.slug = anime.slug + "-episode-" + i;
-                dummyList.add(ep);
-            }
-            setupEpisodeData(mergeCompletedLocalDownloads(dummyList, anime.slug, localDls));
-            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.VISIBLE);
-        }
-
-        // TIER 1: Miruro (Primary) -> fallback HiAnime -> AniChan -> Otakudesu
-        final int miruroEpHint = (isReleasing && anime.nextAiringEpisode > 1)
-                ? safeAiredCount
-                : (anime.episodesCount > 0 ? anime.episodesCount : 0);
-        MiruroClient.resolveMiruroId(anime, new MiruroClient.Callback<String>() {
-            @Override
-            public void onSuccess(String miruroId) {
-                if (miruroId == null || miruroId.isEmpty()) {
-                    fetchHiAnimeFallback();
-                    return;
-                }
-                StreamResolver.cacheMiruroId(anime, miruroId);
-                MiruroClient.getEpisodes(miruroId, miruroEpHint, new MiruroClient.Callback<List<Episode>>() {
-                    @Override
-                    public void onSuccess(List<Episode> miruroEpisodes) {
-                        List<Episode> filtered = filterAccurateEpisodes(miruroEpisodes);
-                        if (!filtered.isEmpty()) {
-                            applyLoadedEpisodes(null, filtered);
-                            return;
-                        }
-                        fetchHiAnimeFallback();
-                    }
-
-                    @Override
-                    public void onError(Throwable t) {
-                        fetchHiAnimeFallback();
-                    }
-                });
-            }
-
-            @Override
-            public void onError(Throwable t) {
-                fetchHiAnimeFallback();
-            }
-        });
-    }
-
-    // TIER 2 Fallback: HiAnime
-    private void fetchHiAnimeFallback() {
-        String primaryTitle = (anime.title != null && !anime.title.isEmpty() && !"null".equalsIgnoreCase(anime.title))
-                ? anime.title : anime.romajiTitle;
-        final String targetQuery = primaryTitle != null ? primaryTitle : "Anime";
-        final String altQuery = (anime.romajiTitle != null && !anime.romajiTitle.isEmpty() && !"null".equalsIgnoreCase(anime.romajiTitle))
-                ? anime.romajiTitle : "";
-        final String cleanTarget = TitleMatcher.cleanSearchQuery(targetQuery);
-        final String primarySearch = (!cleanTarget.isEmpty()) ? cleanTarget : targetQuery;
-
-        HiAnimeClient.searchAnime(primarySearch, new HiAnimeClient.Callback<List<Anime>>() {
-            @Override
-            public void onSuccess(List<Anime> results) {
-                String matchedSlug = pickBestSlug(results, targetQuery, altQuery);
-                if (matchedSlug != null) {
-                    HiAnimeClient.getEpisodes(matchedSlug, new HiAnimeClient.Callback<List<Episode>>() {
-                        @Override
-                        public void onSuccess(List<Episode> hiEpisodes) {
-                            List<Episode> filtered = filterAccurateEpisodes(hiEpisodes);
-                            if (!filtered.isEmpty()) {
-                                applyLoadedEpisodes(matchedSlug, filtered);
-                                return;
-                            }
-                            fetchAniChanFallback();
-                        }
-
-                        @Override
-                        public void onError(Throwable t) {
-                            fetchAniChanFallback();
-                        }
-                    });
-                } else if (!altQuery.isEmpty() && !altQuery.equalsIgnoreCase(targetQuery)) {
-                    String cleanAlt = TitleMatcher.cleanSearchQuery(altQuery);
-                    String altSearch = (!cleanAlt.isEmpty()) ? cleanAlt : altQuery;
-                    HiAnimeClient.searchAnime(altSearch, new HiAnimeClient.Callback<List<Anime>>() {
-                        @Override
-                        public void onSuccess(List<Anime> res2) {
-                            String matched2 = pickBestSlug(res2, targetQuery, altQuery);
-                            if (matched2 != null) {
-                                HiAnimeClient.getEpisodes(matched2, new HiAnimeClient.Callback<List<Episode>>() {
-                                    @Override
-                                    public void onSuccess(List<Episode> hiEps) {
-                                        List<Episode> filtered = filterAccurateEpisodes(hiEps);
-                                        if (!filtered.isEmpty()) {
-                                            applyLoadedEpisodes(matched2, filtered);
-                                            return;
-                                        }
-                                        fetchAniChanFallback();
-                                    }
-
-                                    @Override
-                                    public void onError(Throwable t) {
-                                        fetchAniChanFallback();
-                                    }
-                                });
-                            } else {
-                                fetchAniChanFallback();
-                            }
-                        }
-
-                        @Override
-                        public void onError(Throwable t) {
-                            fetchAniChanFallback();
-                        }
-                    });
-                } else {
-                    fetchAniChanFallback();
-                }
-            }
-
-            @Override
-            public void onError(Throwable t) {
-                fetchAniChanFallback();
-            }
-        });
-    }
-
-    private List<Episode> filterAccurateEpisodes(List<Episode> rawList) {
-        if (rawList == null || rawList.isEmpty()) return new ArrayList<>();
-        boolean isReleasing = "RELEASING".equalsIgnoreCase(anime.status) || "AIRING".equalsIgnoreCase(anime.status);
-        int maxAired = Integer.MAX_VALUE;
-        if (isReleasing) {
-            if (anime.nextAiringEpisode > 1) {
-                maxAired = anime.nextAiringEpisode - 1;
-            } else if (anime.airedEpisodesCount > 0) {
-                maxAired = anime.airedEpisodesCount;
-            }
-        }
-
-        List<Episode> result = new ArrayList<>();
-        for (Episode ep : rawList) {
-            if (isReleasing && maxAired < Integer.MAX_VALUE && ep.number > maxAired) {
-                // Skip episodes that have not aired yet
-                continue;
-            }
-            result.add(ep);
-        }
-        return result;
-    }
-
-    private String pickBestSlug(List<Anime> list, String target, String alt) {
-        return TitleMatcher.pickBestSlug(list, anime, target, alt);
+        episodeLoader.loadAccurateEpisodes();
     }
 
     private void syncSynopsisToggleFocusDown() {
@@ -1761,89 +1493,7 @@ public class DetailActivity extends AppCompatActivity {
         if (btnBookmark != null) btnBookmark.setNextFocusDownId(downId);
     }
 
-    // TIER 3 Fallback: AniChan
-    private void fetchAniChanFallback() {
-        if (anime.id <= 0) {
-            fetchOtakudesuFallback();
-            return;
-        }
-
-        AniChanClient.getEpisodes(anime.id, new AniChanClient.Callback<List<Episode>>() {
-            @Override
-            public void onSuccess(List<Episode> aniChanEps) {
-                List<Episode> filtered = filterAccurateEpisodes(aniChanEps);
-                if (!filtered.isEmpty()) {
-                    applyLoadedEpisodes(null, filtered);
-                    return;
-                }
-                fetchOtakudesuFallback();
-            }
-
-            @Override
-            public void onError(Throwable t) {
-                fetchOtakudesuFallback();
-            }
-        });
-    }
-
-    // TIER 4 Fallback: Otakudesu
-    private void fetchOtakudesuFallback() {
-        String rawTitle = (anime != null && anime.romajiTitle != null && !anime.romajiTitle.isEmpty() && !"null".equalsIgnoreCase(anime.romajiTitle))
-                ? anime.romajiTitle : (anime != null ? anime.title : null);
-        if (rawTitle == null || rawTitle.trim().isEmpty() || "null".equalsIgnoreCase(rawTitle.trim())) {
-            mainHandler.post(() -> {
-                if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-                triggerAutoPlayIfPending();
-            });
-            return;
-        }
-        String cleaned = rawTitle.replaceAll("(?i)(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
-        final String searchTitle = cleaned.isEmpty() ? rawTitle.trim() : cleaned;
-
-        OtakudesuScraper.searchAnime(searchTitle, new OtakudesuScraper.Callback<List<Anime>>() {
-            @Override
-            public void onSuccess(List<Anime> results) {
-                mainHandler.post(() -> {
-                    if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-                });
-                if (results != null && !results.isEmpty()) {
-                    String matchedSlug = TitleMatcher.pickBestSlug(results, anime, anime.title, anime.romajiTitle);
-                    if (matchedSlug == null) {
-                        mainHandler.post(DetailActivity.this::triggerAutoPlayIfPending);
-                        return;
-                    }
-                    OtakudesuScraper.getEpisodes(matchedSlug, new OtakudesuScraper.Callback<List<Episode>>() {
-                        @Override
-                        public void onSuccess(List<Episode> otakuEpisodes) {
-                            List<Episode> filtered = filterAccurateEpisodes(otakuEpisodes);
-                            if (!filtered.isEmpty()) {
-                                applyLoadedEpisodes(null, filtered);
-                            } else {
-                                mainHandler.post(DetailActivity.this::triggerAutoPlayIfPending);
-                            }
-                        }
-
-                        @Override
-                        public void onError(Throwable t) {
-                            mainHandler.post(DetailActivity.this::triggerAutoPlayIfPending);
-                        }
-                    });
-                } else {
-                    mainHandler.post(DetailActivity.this::triggerAutoPlayIfPending);
-                }
-            }
-
-            @Override
-            public void onError(Throwable t) {
-                mainHandler.post(() -> {
-                    if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-                    triggerAutoPlayIfPending();
-                });
-            }
-        });
-    }
-
-    private void triggerAutoPlayIfPending() {
+    /* package */ void triggerAutoPlayIfPending() {
         if (!pendingAutoPlay || isFinishing() || isDestroyed()) return;
         pendingAutoPlay = false;
         if (!episodeList.isEmpty()) {
@@ -1851,31 +1501,8 @@ public class DetailActivity extends AppCompatActivity {
         }
     }
 
-    private boolean isTokuplay() {
+    /* package */ boolean isTokuplay() {
         return anime != null && anime.slug != null && anime.slug.startsWith("tokuplay:");
-    }
-
-    private void applyLoadedEpisodes(String matchedSlug, List<Episode> filtered) {
-        if (filtered == null || filtered.isEmpty()) return;
-        if (matchedSlug != null && !matchedSlug.isEmpty()) {
-            StreamResolver.cacheSlug(anime.slug, matchedSlug);
-            if (anime.id > 0) StreamResolver.cacheSlug(String.valueOf(anime.id), matchedSlug);
-        }
-        FeedCache.getInstance(this).saveEpisodeList(anime.slug, filtered);
-        mainHandler.post(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
-            anime.airedEpisodesCount = filtered.size();
-            setupEpisodeData(filtered);
-
-            Anime playingAnime = PlaybackDataHolder.getAnime();
-            if (PlaybackDataHolder.hasData() && playingAnime != null && anime != null &&
-                    ((anime.id > 0 && playingAnime.id == anime.id)
-                            || (anime.slug != null && java.util.Objects.equals(anime.slug, playingAnime.slug)))) {
-                PlaybackDataHolder.set(anime, allEpisodeList, PlaybackDataHolder.getIndex());
-            }
-            triggerAutoPlayIfPending();
-        });
     }
 
     private void applyRelationsResult(AniListClient.RelationsResult result) {

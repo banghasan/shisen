@@ -1,18 +1,13 @@
 package id.shisen.app.data.subtitle;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -20,7 +15,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -30,7 +24,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import id.shisen.app.data.service.HttpClientProvider;
-import id.shisen.app.util.SecureStore;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -485,8 +478,6 @@ Output:
 
     public static final String TLC_REFINE_PROMPT_ID = EMBEDDED_INSTANT_AI_PROMPT_ID;
 
-    private static final String OLD_SHORT_PROMPT_PREFIX = "Terjemahkan subtitle anime ini ke Bahasa Indonesia";
-
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
     private static final Pattern ID_LINE_PATTERN = Pattern.compile("^\\s*(?:\\*\\*)?(\\d{1,4})(?:\\*\\*)?\\s*[|｜]\\s?(.*)$");
     private static final Pattern THINK_TAG_PATTERN = Pattern.compile("<think>.*?</think>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
@@ -495,7 +486,6 @@ Output:
     private static final Pattern TLC_PREFIX_PATTERN = Pattern.compile("^(?:\\[(?:ID|DRAFT|FINAL)\\]|(?:ID|DRAFT|FINAL)\\s*:|->|=>)\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern TLC_NOOP_PATTERN = Pattern.compile("^(?:0\\s*[|｜]\\s*)?(?:OK|NONE|GOOD|ALL\\s+OK|TIDAK\\s+ADA)[.!]*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern REASONING_LINE_PATTERN = Pattern.compile("^\\d+\\|", Pattern.MULTILINE);
-    private static final ConcurrentHashMap<String, Long> MODEL_COOLDOWN = new ConcurrentHashMap<>();
 
     public enum Provider {
         GEMINI("Google Gemini", "AIzaSy... / AQ..."),
@@ -514,18 +504,7 @@ Output:
         }
 
         public static Provider detect(String keyOrUrl) {
-            if (keyOrUrl == null) return GEMINI;
-            String trimmed = keyOrUrl.trim();
-            if (trimmed.startsWith("gsk_")) return GROQ;
-            if (trimmed.startsWith("csk-")) return CEREBRAS;
-            if (trimmed.startsWith("AQ.") || trimmed.startsWith("AIza") || trimmed.startsWith("AQ")) return GEMINI;
-            if (trimmed.startsWith("sk-or-")) return OPENROUTER;
-            if (trimmed.startsWith("nvapi-") || trimmed.startsWith("nvapi_")) return NVIDIA_NIM;
-            if (trimmed.startsWith("sk-") || trimmed.startsWith("sk_")) return OPENAI;
-            if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("ollama")) {
-                return NVIDIA_NIM;
-            }
-            return GEMINI;
+            return AiProviderConfig.detectProvider(keyOrUrl);
         }
     }
 
@@ -559,236 +538,68 @@ Output:
         this.customBaseUrl = baseUrl;
     }
 
-    private static final String PREF_AI_NAME = "shisen_ai_preferences";
-
-    private static SharedPreferences getAiPrefs(Context context) {
-        if (context == null) return null;
-        Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-        return appCtx.getSharedPreferences(PREF_AI_NAME, Context.MODE_PRIVATE);
-    }
-
     public static boolean saveKey(Context context, String key) {
-        if (context == null || key == null) return false;
-        return SecureStore.getInstance(context).putString(KEY_PREF_LLM, key.trim());
+        return AiProviderConfig.saveKey(context, key);
     }
 
     public static String getKey(Context context) {
-        if (context == null) return "";
-        return SecureStore.getInstance(context).getString(KEY_PREF_LLM, "");
+        return AiProviderConfig.getKey(context);
     }
 
     public static boolean clearKey(Context context) {
-        if (context == null) return false;
-        return SecureStore.getInstance(context).remove(KEY_PREF_LLM);
+        return AiProviderConfig.clearKey(context);
     }
 
     public static boolean saveCustomPrompt(Context context, String prompt) {
-        if (context == null) return false;
-        SharedPreferences sp = getAiPrefs(context);
-        if (prompt == null || prompt.trim().isEmpty()) {
-            if (sp != null) sp.edit().remove(KEY_PREF_CUSTOM_PROMPT).apply();
-            return SecureStore.getInstance(context).remove(KEY_PREF_CUSTOM_PROMPT);
-        }
-        if (sp != null) {
-            sp.edit().putString(KEY_PREF_CUSTOM_PROMPT, prompt.trim()).apply();
-        }
-        return SecureStore.getInstance(context).putString(KEY_PREF_CUSTOM_PROMPT, prompt.trim());
+        return AiProviderConfig.saveCustomPrompt(context, prompt);
     }
 
     public static String getCustomPrompt(Context context) {
-        if (context == null) return "";
-        SharedPreferences sp = getAiPrefs(context);
-        String prompt = (sp != null && sp.contains(KEY_PREF_CUSTOM_PROMPT))
-                ? sp.getString(KEY_PREF_CUSTOM_PROMPT, "")
-                : SecureStore.getInstance(context).getString(KEY_PREF_CUSTOM_PROMPT, "");
-        if (prompt == null) return "";
-        String trimmed = prompt.trim();
-        if (trimmed.isEmpty()
-                || trimmed.equals(DEFAULT_FANSUB_PROMPT_ID.trim())
-                || trimmed.startsWith(OLD_SHORT_PROMPT_PREFIX)) {
-            return "";
-        }
-        return trimmed;
+        return AiProviderConfig.getCustomPrompt(context);
     }
 
     public static boolean clearCustomPrompt(Context context) {
-        if (context == null) return false;
-        SharedPreferences sp = getAiPrefs(context);
-        if (sp != null) sp.edit().remove(KEY_PREF_CUSTOM_PROMPT).apply();
-        return SecureStore.getInstance(context).remove(KEY_PREF_CUSTOM_PROMPT);
+        return AiProviderConfig.clearCustomPrompt(context);
     }
 
     public static boolean saveModel(Context context, String model) {
-        if (context == null) return false;
-        SharedPreferences sp = getAiPrefs(context);
-        if (model == null || model.trim().isEmpty()) {
-            if (sp != null) sp.edit().remove(KEY_PREF_MODEL).apply();
-            return SecureStore.getInstance(context).remove(KEY_PREF_MODEL);
-        }
-        if (sp != null) {
-            sp.edit().putString(KEY_PREF_MODEL, model.trim()).apply();
-        }
-        return SecureStore.getInstance(context).putString(KEY_PREF_MODEL, model.trim());
+        return AiProviderConfig.saveModel(context, model);
     }
 
     public static String getModel(Context context) {
-        if (context == null) return "";
-        SharedPreferences sp = getAiPrefs(context);
-        if (sp != null && sp.contains(KEY_PREF_MODEL)) {
-            return sp.getString(KEY_PREF_MODEL, "");
-        }
-        return SecureStore.getInstance(context).getString(KEY_PREF_MODEL, "");
+        return AiProviderConfig.getModel(context);
     }
 
     public static boolean clearModel(Context context) {
-        if (context == null) return false;
-        SharedPreferences sp = getAiPrefs(context);
-        if (sp != null) sp.edit().remove(KEY_PREF_MODEL).apply();
-        return SecureStore.getInstance(context).remove(KEY_PREF_MODEL);
+        return AiProviderConfig.clearModel(context);
     }
 
     public static boolean isGemmaModel(String model) {
-        if (model == null) return false;
-        String m = model.toLowerCase();
-        return m.contains("gemma") || m.contains("genma");
-    }
-
-    private static final java.util.Set<String> DEPRECATED_MODELS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "mixtral-8x7b-32768", "llama-3.1-70b-versatile",
-            "gemini-2.5-pro", "gemma4:31b", "gpt-oss:20b", "gpt-oss:120b", "llama3.2",
-            "qwen2.5:7b", "deepseek/deepseek-chat",
-            "gemini-3.8-flash", "gemini-4-argon"
-    ));
-
-    private static final Map<String, String> LEGACY_MODEL_UPGRADE = new HashMap<>();
-    static {
-        LEGACY_MODEL_UPGRADE.put("gemini-2.0-flash", "gemini-3.1-flash-lite");
-        LEGACY_MODEL_UPGRADE.put("gemini-2.0-flash-lite", "gemini-3.1-flash-lite");
-        LEGACY_MODEL_UPGRADE.put("gemini-1.5-flash", "gemini-3.1-flash-lite");
-        LEGACY_MODEL_UPGRADE.put("gemini-1.5-flash-latest", "gemini-3.1-flash-lite");
-        LEGACY_MODEL_UPGRADE.put("gemini-2.5-flash", "gemini-3.5-flash");
-        LEGACY_MODEL_UPGRADE.put("gemini-2.5-flash-lite", "gemini-3.5-flash-lite");
-        LEGACY_MODEL_UPGRADE.put("gemini-flash-latest", "gemini-3.5-flash");
+        return AiProviderConfig.isGemmaModel(model);
     }
 
     public static String getDefaultModel(Provider provider) {
-        if (provider == null) return "gemini-3.1-flash-lite";
-        switch (provider) {
-            case CEREBRAS:
-                return "llama3.3-70b";
-            case GROQ:
-                return "llama-3.3-70b-versatile";
-            case NVIDIA_NIM:
-                return "meta/llama-3.3-70b-instruct";
-            case OPENAI:
-                return "gpt-4o-mini";
-            case OPENROUTER:
-                return "google/gemini-2.0-flash-exp:free";
-            case GEMINI:
-            default:
-                return "gemini-3.1-flash-lite";
-        }
+        return AiProviderConfig.getDefaultModel(provider);
     }
 
     public static List<String> getAvailableModels(Provider provider) {
-        List<String> list = new ArrayList<>();
-        if (provider == null) return list;
-        switch (provider) {
-            case GEMINI:
-                list.add("gemini-3.1-flash-lite");
-                list.add("gemini-3.5-flash-lite");
-                list.add("gemini-flash-lite-latest");
-                list.add("gemini-3.5-flash");
-                break;
-            case GROQ:
-                list.add("llama-3.3-70b-versatile");
-                list.add("llama-3.1-8b-instant");
-                list.add("gemma2-9b-it");
-                list.add("openai/gpt-oss-120b");
-                list.add("openai/gpt-oss-20b");
-                break;
-            case CEREBRAS:
-                list.add("llama3.3-70b");
-                list.add("llama3.1-8b");
-                break;
-            case NVIDIA_NIM:
-                list.add("meta/llama-3.3-70b-instruct");
-                list.add("nvidia/llama-3.1-nemotron-70b-instruct");
-                list.add("deepseek-ai/deepseek-r1");
-                break;
-            case OPENROUTER:
-                list.add("google/gemini-2.0-flash-exp:free");
-                list.add("meta-llama/llama-3.3-70b-instruct:free");
-                list.add("deepseek/deepseek-r1:free");
-                list.add("qwen/qwen-2.5-coder-32b-instruct:free");
-                list.add("mistralai/mistral-7b-instruct:free");
-                break;
-            case OPENAI:
-                list.add("gpt-4o-mini");
-                list.add("gpt-4o");
-                list.add("o3-mini");
-                break;
-        }
-        return list;
+        return AiProviderConfig.getAvailableModels(provider);
     }
 
     public static String getEffectiveModel(Provider provider, String customModel) {
-        if (customModel != null && !customModel.trim().isEmpty()) {
-            String trimmed = customModel.trim();
-            if (DEPRECATED_MODELS.contains(trimmed)) {
-                return getDefaultModel(provider);
-            }
-            if (provider == Provider.GEMINI) {
-                String clean = trimmed.startsWith("models/") ? trimmed.substring(7).trim() : trimmed;
-                if (clean.toLowerCase().contains("genma")) {
-                    clean = clean.replaceAll("(?i)genma", "gemma");
-                }
-                if (LEGACY_MODEL_UPGRADE.containsKey(clean)) {
-                    return LEGACY_MODEL_UPGRADE.get(clean);
-                }
-                return trimmed;
-            }
-            return trimmed;
-        }
-        return getDefaultModel(provider);
+        return AiProviderConfig.getEffectiveModel(provider, customModel);
     }
 
     public static String getEffectiveModel(Context context, Provider provider) {
-        String saved = getModel(context);
-        return getEffectiveModel(provider, saved);
+        return AiProviderConfig.getEffectiveModel(context, provider);
     }
 
     public static Provider getActiveProvider(Context context) {
-        String key = getKey(context);
-        return Provider.detect(key);
+        return AiProviderConfig.getActiveProvider(context);
     }
 
     public String getEndpointUrl(Provider provider, String apiKey) {
-        if (customBaseUrl != null && !customBaseUrl.isEmpty()) {
-            return customBaseUrl.replaceAll("/+$", "") + "/chat/completions";
-        }
-        if (apiKey != null && (apiKey.startsWith("http://") || apiKey.startsWith("https://"))) {
-            String base = apiKey.replaceAll("/+$", "");
-            if (base.endsWith("/v1")) {
-                return base + "/chat/completions";
-            }
-            return base + "/v1/chat/completions";
-        }
-        switch (provider) {
-            case GROQ:
-                return "https://api.groq.com/openai/v1/chat/completions";
-            case CEREBRAS:
-                return "https://api.cerebras.ai/v1/chat/completions";
-            case NVIDIA_NIM:
-                return "https://integrate.api.nvidia.com/v1/chat/completions";
-            case OPENAI:
-                return "https://api.openai.com/v1/chat/completions";
-            case OPENROUTER:
-                return "https://openrouter.ai/api/v1/chat/completions";
-            case GEMINI:
-            default:
-                return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-        }
+        return AiProviderConfig.getEndpointUrl(customBaseUrl, provider, apiKey);
     }
 
     /**
@@ -848,14 +659,14 @@ Output:
                     File cacheDir = new File(context.getCacheDir(), "sub_cache");
                     if (!cacheDir.exists()) cacheDir.mkdirs();
 
-                    String cacheKey = sha1(sourceIdentifier + "_" + effectiveModel + "_ai_id");
+                    String cacheKey = AiSubtitleCache.sha1(sourceIdentifier + "_" + effectiveModel + "_ai_id");
                     cacheFile = new File(cacheDir, cacheKey + ".json");
                 }
 
                 if (!forceRefresh && cacheFile != null && cacheFile.exists() && cacheFile.length() > 0) {
                     try {
-                        String jsonStr = readFile(cacheFile);
-                        List<SubtitleCue> cachedCues = deserializeCues(jsonStr);
+                        String jsonStr = AiSubtitleCache.readFile(cacheFile);
+                        List<SubtitleCue> cachedCues = AiSubtitleCache.deserializeCues(jsonStr);
                         if (!cachedCues.isEmpty() && !containsDominantArabicScript(cachedCues)
                                 && !hasExcessiveUntranslatedEnglish(cues, cachedCues)) {
                             if (callback != null && (isCancelled == null || !isCancelled.getAsBoolean())) {
@@ -967,7 +778,7 @@ Output:
                 if (cacheFile != null && !containsDominantArabicScript(translatedAll)
                         && !hasExcessiveUntranslatedEnglish(cues, translatedAll)) {
                     try {
-                        writeFile(cacheFile, serializeCues(translatedAll));
+                        AiSubtitleCache.writeFile(cacheFile, AiSubtitleCache.serializeCues(translatedAll));
                     } catch (Exception ignored) {}
                 }
 
@@ -1050,7 +861,7 @@ Output:
             String cp = customPrompt.trim();
             if (!cp.isEmpty()
                     && !cp.equals(DEFAULT_FANSUB_PROMPT_ID.trim())
-                    && !cp.startsWith(OLD_SHORT_PROMPT_PREFIX)) {
+                    && !AiProviderConfig.isOldShortPrompt(cp)) {
                 sb.append("\n\n[USER CUSTOM INSTRUCTIONS (HIGH PRIORITY ADD-ON)]:\n")
                         .append(cp)
                         .append("\nIkuti instruksi tambahan di atas tanpa melanggar [OUTPUT FORMAT] (N|teks_final untuk semua baris).");
@@ -1121,64 +932,27 @@ Output:
     }
 
     public static void markModelCooldown(String model, long durationMs) {
-        if (model == null || model.trim().isEmpty()) return;
-        MODEL_COOLDOWN.put(model.trim(), System.currentTimeMillis() + Math.max(1000L, durationMs));
+        AiProviderConfig.markModelCooldown(model, durationMs);
     }
 
     public static boolean isModelInCooldown(String model) {
-        if (model == null || model.trim().isEmpty()) return false;
-        Long until = MODEL_COOLDOWN.get(model.trim());
-        if (until == null) return false;
-        if (System.currentTimeMillis() >= until) {
-            MODEL_COOLDOWN.remove(model.trim());
-            return false;
-        }
-        return true;
+        return AiProviderConfig.isModelInCooldown(model);
     }
 
     public static void clearModelCooldowns() {
-        MODEL_COOLDOWN.clear();
+        AiProviderConfig.clearModelCooldowns();
     }
 
     public static List<String> buildModelRotationChain(Provider provider, String primaryModel) {
-        LinkedHashSet<String> healthy = new LinkedHashSet<>();
-        LinkedHashSet<String> cooled = new LinkedHashSet<>();
-        List<String> candidates = new ArrayList<>();
-        if (primaryModel != null && !primaryModel.trim().isEmpty()) {
-            candidates.add(primaryModel.trim());
-        }
-        candidates.addAll(getAvailableModels(provider));
-        for (String m : candidates) {
-            if (isModelInCooldown(m)) cooled.add(m);
-            else healthy.add(m);
-        }
-        List<String> chain = new ArrayList<>(healthy);
-        chain.addAll(cooled);
-        return chain;
+        return AiProviderConfig.buildModelRotationChain(provider, primaryModel);
     }
 
     public static boolean hasInstantAiCache(Context context, String sourceIdentifier, String model) {
-        return hasInstantAiCache(context, sourceIdentifier, model, null);
+        return AiSubtitleCache.hasInstantAiCache(context, sourceIdentifier, model);
     }
 
     public static boolean hasInstantAiCache(Context context, String sourceIdentifier, String model, String customPrompt) {
-        if (context == null || sourceIdentifier == null) return false;
-        Provider provider = getActiveProvider(context);
-        String effectiveModel = (model != null && !model.trim().isEmpty())
-                ? model.trim()
-                : getEffectiveModel(context, provider);
-        String activePrompt = (customPrompt != null) ? customPrompt : getCustomPrompt(context);
-        File cacheFile = getInstantAiCacheFile(context, sourceIdentifier, effectiveModel, activePrompt);
-        return cacheFile != null && cacheFile.exists() && cacheFile.length() > 0;
-    }
-
-    private static File getInstantAiCacheFile(Context context, String sourceIdentifier, String effectiveModel, String customPrompt) {
-        if (context == null) return null;
-        File cacheDir = new File(context.getCacheDir(), "sub_cache");
-        if (!cacheDir.exists()) cacheDir.mkdirs();
-        String promptHash = sha1(customPrompt != null ? customPrompt.trim() : "");
-        String cacheKey = sha1(sourceIdentifier + "|" + effectiveModel + "|" + promptHash + "_instant_ai_id_v8");
-        return new File(cacheDir, cacheKey + ".json");
+        return AiSubtitleCache.hasInstantAiCache(context, sourceIdentifier, model, customPrompt);
     }
 
     /**
@@ -1205,10 +979,10 @@ Output:
         if (context != null && sourceIdentifier != null) {
             File cacheDir = new File(context.getCacheDir(), "sub_cache");
             if (!cacheDir.exists()) cacheDir.mkdirs();
-            glossaryCache = new File(cacheDir, sha1(sourceIdentifier + "_glossary_v1") + ".json");
+            glossaryCache = new File(cacheDir, AiSubtitleCache.sha1(sourceIdentifier + "_glossary_v1") + ".json");
             if (!forceRefresh && glossaryCache.exists() && glossaryCache.length() > 0) {
                 try {
-                    JSONArray arr = new JSONArray(readFile(glossaryCache));
+                    JSONArray arr = new JSONArray(AiSubtitleCache.readFile(glossaryCache));
                     for (int i = 0; i < arr.length(); i++) {
                         String term = arr.optString(i, "").trim();
                         if (term.length() >= 2) merged.add(term);
@@ -1280,7 +1054,7 @@ Output:
                 }
                 if (glossaryCache != null && !extracted.isEmpty()) {
                     try {
-                        writeFile(glossaryCache, new JSONArray(extracted).toString());
+                        AiSubtitleCache.writeFile(glossaryCache, new JSONArray(extracted).toString());
                     } catch (Exception ignored) {}
                 }
             }
@@ -1367,10 +1141,10 @@ Output:
             try {
                 if (isCancelled != null && isCancelled.getAsBoolean()) return;
 
-                File cacheFile = getInstantAiCacheFile(context, sourceIdentifier, effectiveModel, rawCustom);
+                File cacheFile = AiSubtitleCache.getInstantAiCacheFile(context, sourceIdentifier, effectiveModel, rawCustom);
                 if (!forceRefresh && cacheFile != null && cacheFile.exists() && cacheFile.length() > 0) {
                     try {
-                        List<SubtitleCue> cached = deserializeCues(readFile(cacheFile));
+                        List<SubtitleCue> cached = AiSubtitleCache.deserializeCues(AiSubtitleCache.readFile(cacheFile));
                         if (cached.size() == enCues.size() && !containsDominantArabicScript(cached)
                                 && !hasExcessiveUntranslatedEnglish(enCues, cached)) {
                             if (callback != null && (isCancelled == null || !isCancelled.getAsBoolean())) {
@@ -1613,7 +1387,7 @@ Output:
                 if (cacheFile != null && okOrNoopBatches.get() > 0 && !containsDominantArabicScript(finalCues)
                         && !hasExcessiveUntranslatedEnglish(enCues, finalCues)) {
                     try {
-                        writeFile(cacheFile, serializeCues(finalCues));
+                        AiSubtitleCache.writeFile(cacheFile, AiSubtitleCache.serializeCues(finalCues));
                     } catch (Exception ignored) {}
                 }
                 if (callback != null) {
@@ -1853,64 +1627,6 @@ Output:
             if (!tr.isEmpty()) nonBlank.add(tr);
         }
         return String.join(" <br> ", nonBlank);
-    }
-
-    private static String sha1(String text) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-1");
-            byte[] bytes = md.digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : bytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return String.valueOf(text.hashCode());
-        }
-    }
-
-    private static String readFile(File f) throws Exception {
-        try (FileInputStream fis = new FileInputStream(f);
-             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream((int) Math.min(f.length(), 65536))) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = fis.read(buffer)) != -1) {
-                bos.write(buffer, 0, read);
-            }
-            return bos.toString("UTF-8");
-        }
-    }
-
-    private static void writeFile(File f, String content) throws Exception {
-        try (FileOutputStream fos = new FileOutputStream(f)) {
-            fos.write(content.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    private static String serializeCues(List<SubtitleCue> cues) {
-        JSONArray arr = new JSONArray();
-        for (SubtitleCue c : cues) {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("s", c.startMs);
-                obj.put("e", c.endMs);
-                obj.put("t", c.text);
-                arr.put(obj);
-            } catch (Exception ignored) {}
-        }
-        return arr.toString();
-    }
-
-    private static List<SubtitleCue> deserializeCues(String json) {
-        List<SubtitleCue> list = new ArrayList<>();
-        try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject obj = arr.getJSONObject(i);
-                list.add(new SubtitleCue(obj.getLong("s"), obj.getLong("e"), obj.getString("t")));
-            }
-        } catch (Exception ignored) {}
-        return list;
     }
 
     public String callGemini(String text, String apiKey) throws Exception {
