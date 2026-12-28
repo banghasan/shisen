@@ -2,6 +2,13 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.0] - 2026-12-28
+
+### Rilis Stabil (Graduasi `1.6.0-beta.1` – `1.6.0-beta.3`)
+- **Modularisasi Arsitektur 4 Gelombang:** Merampingkan 5 *god class* utama (`PlayerActivity` 5.873 → 1.354 baris, `MainActivity` 3.896 → 1.179 baris, `AnimeThemeManager` 3.336 → 488 baris, `AiSubtitleService` 2.255 → 1.245 baris, `DetailActivity` 2.008 → 1.098 baris, serta `AniListClient`, `EpisodeDownloadManager`, `SubtitleManager`) tanpa mengubah kontrak publik.
+- **Perbaikan Transisi Player Fullscreen → Portrait:** Memperbaiki urutan `systemBars()` vs `requestApplyInsets()`, menghapus relayout ganda `SurfaceView`, dan menambah guard kesamaan nilai pada `PlayerLayoutController`.
+- **Hardening 20 Temuan Audit (High → Low):** Perbaikan manajemen state `saved_page` & `layoutContextualBar`, pembersihan listener `SubtitleManager`, pencegahan race cancel download, penutupan resource migrasi storage, validasi canonical path subtitle, dan guard lifecycle `isDestroyed()`.
+
 ## [1.6.0-beta.3] - 2026-12-28
 
 ### Diubah (Modularisasi Gelombang 4)
