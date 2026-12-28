@@ -2,6 +2,15 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.1] - 2026-12-28
+
+### Diperbaiki
+- **Posisi Subtitle Player (`PlayerEngineController.java`, `PlayerLayoutController.java`):**
+  - Memanggil `applySubtitleStyle()` pada setiap perubahan visibilitas controller di semua perangkat (bukan hanya TV) agar subtitle otomatis turun kembali setelah controller menghilang.
+  - Menyesuaikan margin bawah posisi `"low"` (Mobile Portrait `8dp`, Mobile Landscape `14dp`, TV `24dp`) serta mencegah tabrakan dengan `exo_bottom_bar` saat controller portrait tampil.
+- **Resolusi Stream Judul `1st` (`TitleMatcher.java`, `StreamResolver.java`):**
+  - Membersihkan token `\b1st\b` berdiri sendiri pada `TitleMatcher.cleanSearchQuery()` dan `StreamResolver.tryOtakudesu()` agar judul seperti *Duel Masters 1st* cocok dengan katalog provider.
+
 ## [1.6.0] - 2026-12-28
 
 ### Rilis Stabil (Graduasi `1.6.0-beta.1` – `1.6.0-beta.3`)

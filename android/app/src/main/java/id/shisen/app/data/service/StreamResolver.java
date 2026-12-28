@@ -710,7 +710,7 @@ public class StreamResolver {
             callback.onError(new IOException("Judul anime kosong untuk Otakudesu"));
             return;
         }
-        String cleanTitle = rawTitle.replaceAll("(?i)(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
+        String cleanTitle = rawTitle.replaceAll("(?i)(season|part|s\\d+|1st|2nd|3rd|4th)\\b", "").trim();
         if (cleanTitle.isEmpty()) {
             cleanTitle = rawTitle.trim();
         }
@@ -720,7 +720,7 @@ public class StreamResolver {
             @Override
             public void onSuccess(List<Anime> results) {
                 if ((results == null || results.isEmpty()) && anime.title != null && !anime.title.equalsIgnoreCase(searchQ)) {
-                    String cleanEn = anime.title.replaceAll("(?i)(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
+                    String cleanEn = anime.title.replaceAll("(?i)(season|part|s\\d+|1st|2nd|3rd|4th)\\b", "").trim();
                     if (cleanEn.isEmpty()) cleanEn = anime.title.trim();
                     OtakudesuScraper.searchAnime(cleanEn, new OtakudesuScraper.Callback<List<Anime>>() {
                         @Override

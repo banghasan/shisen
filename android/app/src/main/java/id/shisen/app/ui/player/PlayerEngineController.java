@@ -398,9 +398,7 @@ class PlayerEngineController {
             activity.isControllerVisible = (visibility == View.VISIBLE);
             boolean isLandscape = activity.layoutController.isLandscapeLayoutActive();
             activity.layoutController.updateControllerResponsiveLayout(isLandscape, activity.isControllerVisible);
-            if (PlayerKeys.isTv()) {
-                activity.layoutController.applySubtitleStyle();
-            }
+            activity.layoutController.applySubtitleStyle();
             if (isLandscape && !activity.gestureController.isScreenLocked()) {
                 if (visibility == View.VISIBLE) {
                     activity.controlsHelper.showTopBar(false, true);

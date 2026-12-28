@@ -530,7 +530,7 @@ public class TitleMatcher {
 
     public static String cleanSearchQuery(String title) {
         if (title == null) return "";
-        String q = title.replaceAll("(?i)(season\\s*\\d+|\\d+(?:nd|rd|th|st)\\s*season|part\\s*\\d+|cour\\s*\\d+|\\d+(?:nd|rd|th|st)\\s*cour)", " ");
+        String q = title.replaceAll("(?i)(season\\s*\\d+|\\d+(?:nd|rd|th|st)\\s*season|part\\s*\\d+|cour\\s*\\d+|\\d+(?:nd|rd|th|st)\\s*cour|\\b1st\\b)", " ");
         q = q.replace("'", "").replace("\u2019", "").replaceAll("[^a-zA-Z0-9\\s]", " ").replaceAll("\\s+", " ").trim();
         return q.isEmpty() ? title.trim() : q;
     }

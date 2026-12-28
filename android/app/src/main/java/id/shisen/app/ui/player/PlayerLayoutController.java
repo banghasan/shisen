@@ -392,7 +392,7 @@ class PlayerLayoutController {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) activity.tvSubtitles.getLayoutParams();
         int marginDp;
         if (isTv) {
-            marginDp = "high".equals(pos) ? 72 : ("mid".equals(pos) ? 52 : 34);
+            marginDp = "high".equals(pos) ? 68 : ("mid".equals(pos) ? 44 : 24);
             if (activity.isControllerVisible) {
                 marginDp = Math.max(marginDp, 96);
             }
@@ -400,11 +400,14 @@ class PlayerLayoutController {
             int padV = (int) (8 * density);
             activity.tvSubtitles.setPadding(padH, padV, padH, padV);
         } else if (isPortraitMobile) {
-            marginDp = "high".equals(pos) ? 28 : ("mid".equals(pos) ? 18 : 10);
-        } else {
-            marginDp = "high".equals(pos) ? 54 : ("mid".equals(pos) ? 36 : 22);
+            marginDp = "high".equals(pos) ? 28 : ("mid".equals(pos) ? 18 : 8);
             if (activity.isControllerVisible) {
-                marginDp = Math.max(marginDp, 84);
+                marginDp = Math.max(marginDp, 64);
+            }
+        } else {
+            marginDp = "high".equals(pos) ? 52 : ("mid".equals(pos) ? 32 : 14);
+            if (activity.isControllerVisible) {
+                marginDp = Math.max(marginDp, 80);
             }
         }
         int marginPx = (int) (marginDp * density) + (!isTv && !isPortraitMobile && !isPip ? landscapeInsetBottom : 0);
