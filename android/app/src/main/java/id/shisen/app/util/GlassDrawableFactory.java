@@ -36,18 +36,9 @@ final class GlassDrawableFactory {
         if (!id.shisen.app.ui.player.PlayerKeys.isTv() && ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return new LiquidGlassHeaderDrawable(ThemePaletteRegistry.density(context));
         }
-        if (!id.shisen.app.ui.player.PlayerKeys.isTv() && ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    0f,
-                    new int[]{0xDE0E5A8A, 0x8A083656, 0x00062038},
-                    Math.max(1, Math.round(ThemePaletteRegistry.density(context))),
-                    0x55E0F7FF);
-        }
-        if (!id.shisen.app.ui.player.PlayerKeys.isTv() && (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context) || ThemePaletteRegistry.isSakuraTheme(context))) {
-            return new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getSurfaceColor(context), 0xE6), ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getVoidColor(context), 0x99), 0x00000000}
-            );
+        Drawable skinHeader = SkinDrawableFactory.createSkinHeaderDrawable(context);
+        if (skinHeader != null) {
+            return skinHeader;
         }
         return new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -117,218 +108,12 @@ final class GlassDrawableFactory {
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return createLiquidGlassCanvasDrawable(context);
         }
-        if (!isTv && ThemePaletteRegistry.isAeroTheme(context)) {
-            return new AeroCanvasDrawable(ThemePaletteRegistry.density(context));
-        }
-        if (!isTv && ThemePaletteRegistry.isCatppuccinTheme(context)) {
-            return new TuiScanlineCanvasDrawable(ThemePaletteRegistry.density(context));
-        }
-        if (!isTv && ThemePaletteRegistry.isYorhaTheme(context)) {
-            return new TacticalGridCanvasDrawable(ThemePaletteRegistry.density(context));
-        }
-        if (!isTv && ThemePaletteRegistry.isMangaInkTheme(context)) {
-            return new MangaHalftoneCanvasDrawable(ThemePaletteRegistry.density(context));
-        }
-        if (isTv && (ThemePaletteRegistry.isAeroTheme(context)
-                || ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context))) {
-            int voidCol = ThemePaletteRegistry.getVoidColor(context);
-            return new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{ThemePaletteRegistry.blendArgb(voidCol, ThemePaletteRegistry.getSurfaceColor(context), 0.35f), voidCol}
-            );
+        Drawable skinCanvas = SkinDrawableFactory.createSkinRootCanvasDrawable(context);
+        if (skinCanvas != null) {
+            return skinCanvas;
         }
         Drawable fallback = ContextCompat.getDrawable(context, ThemePaletteRegistry.getCanvasBackgroundResId(context));
         return fallback != null ? fallback : new android.graphics.drawable.ColorDrawable(ThemePaletteRegistry.getVoidColor(context));
-    }
-
-    /** Kanvas Frutiger Aero 2007: langit biru-aqua cerah + pita aurora emerald + orba kaca spekular. */
-    private static final class AeroCanvasDrawable extends Drawable {
-        private final float d;
-        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private android.graphics.Shader skyShader;
-        private android.graphics.Shader auroraTop;
-        private android.graphics.Shader auroraBottom;
-
-        AeroCanvasDrawable(float density) {
-            this.d = Math.max(1f, density);
-        }
-
-        @Override
-        protected void onBoundsChange(android.graphics.Rect b) {
-            super.onBoundsChange(b);
-            if (b.isEmpty()) return;
-            float w = Math.max(1f, b.width());
-            float h = Math.max(1f, b.height());
-            skyShader = new android.graphics.LinearGradient(
-                    0f, 0f, w * 0.45f, h,
-                    new int[]{0xFF073B66, 0xFF0D698B, 0xFF0A4D6E, 0xFF062842},
-                    new float[]{0f, 0.34f, 0.72f, 1f},
-                    android.graphics.Shader.TileMode.CLAMP);
-            auroraTop = new android.graphics.RadialGradient(
-                    w * 0.82f, h * 0.14f, Math.max(w, h) * 0.58f,
-                    new int[]{0x7834D399, 0x5238BDF8, 0x00073B66},
-                    new float[]{0f, 0.46f, 1f},
-                    android.graphics.Shader.TileMode.CLAMP);
-            auroraBottom = new android.graphics.RadialGradient(
-                    w * 0.16f, h * 0.78f, Math.max(w, h) * 0.56f,
-                    new int[]{0x660EA5E9, 0x4514B8A6, 0x00062842},
-                    new float[]{0f, 0.48f, 1f},
-                    android.graphics.Shader.TileMode.CLAMP);
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas) {
-            android.graphics.Rect b = getBounds();
-            if (b.isEmpty()) return;
-            paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setShader(skyShader);
-            canvas.drawRect(b, paint);
-            for (android.graphics.Shader s : new android.graphics.Shader[]{auroraTop, auroraBottom}) {
-                if (s != null) {
-                    paint.setShader(s);
-                    canvas.drawRect(b, paint);
-                }
-            }
-            paint.setShader(null);
-            // Orba kaca bokeh 3D khas Frutiger Aero
-            float w = b.width();
-            float h = b.height();
-            float[][] bubbles = {
-                    {0.15f, 0.19f, 44f}, {0.78f, 0.28f, 34f},
-                    {0.62f, 0.68f, 52f}, {0.24f, 0.84f, 28f}, {0.86f, 0.82f, 22f}
-            };
-            for (float[] pt : bubbles) {
-                float cx = b.left + w * pt[0];
-                float cy = b.top + h * pt[1];
-                float r = pt[2] * d;
-                paint.setStyle(android.graphics.Paint.Style.FILL);
-                paint.setShader(new android.graphics.RadialGradient(
-                        cx - r * 0.25f, cy - r * 0.25f, r,
-                        new int[]{0x38FFFFFF, 0x1AE0F7FF, 0x0838BDF8},
-                        new float[]{0f, 0.55f, 1f},
-                        android.graphics.Shader.TileMode.CLAMP));
-                canvas.drawCircle(cx, cy, r, paint);
-                paint.setShader(null);
-                paint.setStyle(android.graphics.Paint.Style.STROKE);
-                paint.setStrokeWidth(Math.max(1f, 1.2f * d));
-                paint.setColor(0x52FFFFFF);
-                canvas.drawCircle(cx, cy, r, paint);
-                paint.setStyle(android.graphics.Paint.Style.FILL);
-                paint.setColor(0x66FFFFFF);
-                canvas.drawCircle(cx - r * 0.34f, cy - r * 0.34f, Math.max(2.2f, r * 0.19f), paint);
-            }
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
-        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
-    }
-
-    /** Kanvas Retro TUI Catppuccin Mocha dengan garis scanline CRT halus. */
-    private static final class TuiScanlineCanvasDrawable extends Drawable {
-        private final float d;
-        private final android.graphics.Paint paint = new android.graphics.Paint();
-        private android.graphics.BitmapShader shader;
-
-        TuiScanlineCanvasDrawable(float density) {
-            this.d = Math.max(1f, density);
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas) {
-            if (shader == null) {
-                int step = Math.max(4, Math.round(3f * d));
-                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                        step, step, android.graphics.Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas c = new android.graphics.Canvas(bmp);
-                c.drawColor(0xFF1E1E2E);
-                android.graphics.Paint line = new android.graphics.Paint();
-                line.setColor(0xFF181825);
-                c.drawRect(0f, 0f, step, Math.max(1f, step * 0.38f), line);
-                line.setColor(0x1FCBA6F7);
-                c.drawPoint(0f, step - 1f, line);
-                shader = new android.graphics.BitmapShader(
-                        bmp, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT);
-                paint.setShader(shader);
-            }
-            canvas.drawRect(getBounds(), paint);
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
-        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
-    }
-
-    /** Kanvas YoRHa Tactical HUD dengan kisi teknik dan tanda silang mikro. */
-    private static final class TacticalGridCanvasDrawable extends Drawable {
-        private final float d;
-        private final android.graphics.Paint paint = new android.graphics.Paint();
-        private android.graphics.BitmapShader shader;
-
-        TacticalGridCanvasDrawable(float density) {
-            this.d = Math.max(1f, density);
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas) {
-            if (shader == null) {
-                int cell = Math.max(24, Math.round(28f * d));
-                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                        cell, cell, android.graphics.Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas c = new android.graphics.Canvas(bmp);
-                c.drawColor(0xFF11110E);
-                android.graphics.Paint gp = new android.graphics.Paint();
-                gp.setColor(0x1AE2D5B5);
-                gp.setStrokeWidth(Math.max(1f, d * 0.8f));
-                c.drawLine(0f, 0f, cell, 0f, gp);
-                c.drawLine(0f, 0f, 0f, cell, gp);
-                gp.setColor(0x38E2D5B5);
-                c.drawRect(0f, 0f, Math.max(2f, 2.5f * d), Math.max(2f, 2.5f * d), gp);
-                shader = new android.graphics.BitmapShader(
-                        bmp, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT);
-                paint.setShader(shader);
-            }
-            canvas.drawRect(getBounds(), paint);
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
-        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
-    }
-
-    /** Kanvas Sumi Manga Ink dengan tekstur titik halftone komik halus. */
-    private static final class MangaHalftoneCanvasDrawable extends Drawable {
-        private final float d;
-        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private android.graphics.BitmapShader shader;
-
-        MangaHalftoneCanvasDrawable(float density) {
-            this.d = Math.max(1f, density);
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas) {
-            if (shader == null) {
-                int step = Math.max(10, Math.round(10f * d));
-                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                        step, step, android.graphics.Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas c = new android.graphics.Canvas(bmp);
-                c.drawColor(0xFF0A0A0E);
-                android.graphics.Paint dp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                dp.setColor(0x18FFFFFF);
-                c.drawCircle(step * 0.25f, step * 0.25f, Math.max(1f, 1.0f * d), dp);
-                dp.setColor(0x14FF4757);
-                c.drawCircle(step * 0.75f, step * 0.75f, Math.max(1f, 0.9f * d), dp);
-                shader = new android.graphics.BitmapShader(
-                        bmp, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT);
-                paint.setShader(shader);
-            }
-            canvas.drawRect(getBounds(), paint);
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
-        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
     }
 
     private static final class LiquidGlassCanvasDrawable extends Drawable {
@@ -454,17 +239,9 @@ final class GlassDrawableFactory {
                     0x5EFFFFFF
             );
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    20f * d,
-                    new int[]{0x99124E78, 0x780A3352},
-                    Math.max(1, Math.round(1.2f * d)),
-                    0x99E0F7FF
-            );
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float radiusDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            return createPillDrawable(context, ThemePaletteRegistry.getSurfaceColor(context), ThemePaletteRegistry.getBorderColor(context), 1.1f, radiusDp);
+        Drawable skinCapsule = SkinDrawableFactory.createSkinSearchCapsuleDrawable(context);
+        if (skinCapsule != null) {
+            return skinCapsule;
         }
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.RECTANGLE);
@@ -477,11 +254,8 @@ final class GlassDrawableFactory {
     static Drawable createMobileGlassEpisodeTileDrawable(Context context, boolean isCurrent, boolean isWatched) {
         float d = ThemePaletteRegistry.density(context);
         float r = ThemePaletteRegistry.isLiquidGlassTheme(context) ? 12f * d
-                : (ThemePaletteRegistry.isAeroTheme(context) ? 16f * d
-                : (ThemePaletteRegistry.isSakuraTheme(context) ? 15f * d
-                : (ThemePaletteRegistry.isYorhaTheme(context) ? 4f * d
-                : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f * d
-                : ((ThemePaletteRegistry.isTensuraTheme(context) || ThemePaletteRegistry.isClassicTheme(context)) ? 10f * d : 0f)))));
+                : (ThemePaletteRegistry.isTensuraTheme(context) ? 10f * d
+                : SkinDrawableFactory.getSkinEpisodeTileRadiusDp(context) * d);
         int accent = ThemePaletteRegistry.getPrimaryAccentColor(context);
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
         int hpGreen = 0xFF22C55E;
@@ -507,13 +281,8 @@ final class GlassDrawableFactory {
         flatGlass.setShape(GradientDrawable.RECTANGLE);
         flatGlass.setCornerRadius(r);
         if (ThemePaletteRegistry.isAeroTheme(context)) {
-            int[] bgColors = isCurrent
-                    ? new int[]{ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.blendArgb(surface, accent, 0.42f), 0xCC), ThemePaletteRegistry.withAlpha(surface, 0xB8)}
-                    : (isWatched
-                    ? new int[]{ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.blendArgb(surface, hpGreen, 0.18f), 0xA8), ThemePaletteRegistry.withAlpha(surface, 0x8F)}
-                    : new int[]{0x990E476E, 0x78082D47});
-            return wrapRipple(buildAeroGelLayer(r, bgColors, strokePx, isCurrent ? accent : (isWatched ? ThemePaletteRegistry.withAlpha(hpGreen, 0x80) : 0x8CE0F7FF)),
-                    ThemePaletteRegistry.withAlpha(accent, 0x40), r);
+            return SkinDrawableFactory.createAeroEpisodeTileDrawable(
+                    context, isCurrent, isWatched, r, strokePx, accent, surface, hpGreen);
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             int[] bgColors = isCurrent
@@ -538,19 +307,16 @@ final class GlassDrawableFactory {
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
         int border = ThemePaletteRegistry.getBorderColor(context);
         int focusStrokePx = Math.max(2, Math.round(2f * d));
-        if (ThemePaletteRegistry.isMobileSaoEnabled() || ThemePaletteRegistry.isCatppuccinTheme(context)) {
-            int fill = isSelected ? accent : (ThemePaletteRegistry.isCatppuccinTheme(context) ? surface : ThemePaletteRegistry.getSaoElevatedColor());
-            int stroke = isSelected ? accent : (ThemePaletteRegistry.isCatppuccinTheme(context) ? border : ThemePaletteRegistry.getSaoHairlineColor());
+        if (ThemePaletteRegistry.isMobileSaoEnabled()) {
+            int fill = isSelected ? accent : ThemePaletteRegistry.getSaoElevatedColor();
+            int stroke = isSelected ? accent : ThemePaletteRegistry.getSaoHairlineColor();
             Drawable normal = createPillDrawable(context, fill, stroke, isSelected ? 0f : 1f, 0f);
             Drawable focused = createPillDrawable(context, isSelected ? accent : ThemePaletteRegistry.withAlpha(accent, 0x26), isSelected ? Color.WHITE : accent, 2f, 0f);
             return wrapFocusRipple(normal, focused, ThemePaletteRegistry.withAlpha(accent, 0x33), 0f);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 18f * d;
-            int[] cols = isSelected ? new int[]{0xFF34D399, 0xFF06B6D4} : new int[]{0x8A0E466E, 0x6B092D47};
-            LayerDrawable normal = buildAeroGelLayer(r, cols, Math.max(1, Math.round(1.1f * d)), isSelected ? 0xE6FFFFFF : 0x8CE0F7FF);
-            LayerDrawable focused = buildAeroGelLayer(r, cols, focusStrokePx, isSelected ? Color.WHITE : accent);
-            return wrapFocusRipple(normal, focused, 0x45FFFFFF, r);
+        Drawable skinChip = SkinDrawableFactory.createSkinChipDrawable(context, isSelected);
+        if (skinChip != null) {
+            return skinChip;
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             float r = 16f * d;
@@ -604,28 +370,9 @@ final class GlassDrawableFactory {
             );
             return wrapRipple(glass, 0x40FFFFFF, r);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 20f * d;
-            LayerDrawable gel = buildAeroGelLayer(
-                    r,
-                    isActive
-                            ? new int[]{0xAA22D3EE, 0x800284C7}
-                            : new int[]{0x660E446B, 0x4D07253D},
-                    Math.max(1, Math.round((isActive ? 1.4f : 1.0f) * d)),
-                    isActive ? 0xE6FFFFFF : 0x73E0F7FF
-            );
-            return wrapRipple(gel, 0x48FFFFFF, r);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            int sur = ThemePaletteRegistry.getSurfaceColor(context);
-            Drawable pill = createPillDrawable(
-                    context,
-                    isActive ? ThemePaletteRegistry.blendArgb(sur, accent, 0.16f) : sur,
-                    isActive ? accent : ThemePaletteRegistry.getBorderColor(context),
-                    isActive ? 1.3f : 1.0f,
-                    rDp);
-            return wrapRipple(pill, ThemePaletteRegistry.withAlpha(accent, 0x38), rDp * d);
+        Drawable skinPill = SkinDrawableFactory.createSkinMenuPillDrawable(context, isActive);
+        if (skinPill != null) {
+            return skinPill;
         }
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
         int border = ThemePaletteRegistry.getBorderColor(context);
@@ -655,12 +402,9 @@ final class GlassDrawableFactory {
                     Math.max(1, Math.round(1.0f * d)),
                     0x45FFFFFF);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    20f * d,
-                    new int[]{0x660E446B, 0x4D07253D},
-                    Math.max(1, Math.round(1.0f * d)),
-                    0x73E0F7FF);
+        Drawable aeroTrack = SkinDrawableFactory.createAeroModeSwitcherTrackDrawable(context);
+        if (aeroTrack != null) {
+            return aeroTrack;
         }
         float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, 22f);
         int trackFill = ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.blendArgb(ThemePaletteRegistry.getVoidColor(context), ThemePaletteRegistry.getSurfaceColor(context), 0.55f), 0xEB);
@@ -688,20 +432,9 @@ final class GlassDrawableFactory {
             );
             return wrapRipple(glass, 0x4DFFFFFF, r);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 24f * d;
-            LayerDrawable gel = buildAeroGelLayer(
-                    r,
-                    new int[]{0xCC22D3EE, 0xAA0284C7},
-                    Math.max(2, Math.round(1.4f * d)),
-                    0xD9FFFFFF
-            );
-            return wrapRipple(gel, 0x55FFFFFF, r);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            Drawable box = createPillDrawable(context, ThemePaletteRegistry.getSurfaceColor(context), accent, 1.4f, rDp);
-            return wrapRipple(box, ThemePaletteRegistry.withAlpha(accent, 0x40), rDp * d);
+        Drawable skinFab = SkinDrawableFactory.createSkinFabTriggerDrawable(context);
+        if (skinFab != null) {
+            return skinFab;
         }
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
 
@@ -732,17 +465,9 @@ final class GlassDrawableFactory {
                     0x59FFFFFF
             );
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    24f * d,
-                    new int[]{0x8A0E466E, 0x6B092D47},
-                    Math.max(1, Math.round(1.2f * d)),
-                    0x8CE0F7FF
-            );
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            return createPillDrawable(context, ThemePaletteRegistry.getSurfaceColor(context), ThemePaletteRegistry.getBorderColor(context), 1.1f, rDp);
+        Drawable skinBar = SkinDrawableFactory.createSkinPaginationBarDrawable(context);
+        if (skinBar != null) {
+            return skinBar;
         }
         int accent = ThemePaletteRegistry.getPrimaryAccentColor(context);
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
@@ -787,25 +512,9 @@ final class GlassDrawableFactory {
             );
             return isCenterIndicator ? glass : wrapRipple(glass, 0x4DFFFFFF, r);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 22f * d;
-            LayerDrawable gel = buildAeroGelLayer(
-                    r,
-                    isCenterIndicator ? new int[]{0xAA166396, 0x880B3B5E} : new int[]{0x880E466E, 0x6B092D47},
-                    Math.max(1, Math.round((isCenterIndicator ? 1.3f : 1.1f) * d)),
-                    isCenterIndicator ? 0xCCFFFFFF : 0x80E0F7FF
-            );
-            return isCenterIndicator ? gel : wrapRipple(gel, 0x4DFFFFFF, r);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            Drawable tile = createPillDrawable(
-                    context,
-                    isCenterIndicator ? ThemePaletteRegistry.getVoidColor(context) : surface,
-                    isCenterIndicator ? accent : ThemePaletteRegistry.getBorderColor(context),
-                    isCenterIndicator ? 1.3f : 1.0f,
-                    rDp);
-            return isCenterIndicator ? tile : wrapRipple(tile, ThemePaletteRegistry.withAlpha(accent, 0x38), rDp * d);
+        Drawable skinPage = SkinDrawableFactory.createSkinPerfectRatioPageDrawable(context, isCenterIndicator);
+        if (skinPage != null) {
+            return skinPage;
         }
         Drawable circle = createPillDrawable(
                 context,
@@ -822,17 +531,14 @@ final class GlassDrawableFactory {
 
     static Drawable createBottomDockDrawable(Context context, String layoutMode) {
         String mode = AppSettings.normalizeUiLayoutMode(layoutMode);
+        Drawable aeroDock = SkinDrawableFactory.createAeroBottomDockDrawable(context, mode);
+        if (aeroDock != null) {
+            return aeroDock;
+        }
         if (AppSettings.LAYOUT_COMPACT.equals(mode)) {
             float d = ThemePaletteRegistry.density(context);
             float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, 24f);
             float rPx = rDp * d;
-            if (ThemePaletteRegistry.isAeroTheme(context)) {
-                return buildAeroGelLayer(
-                        rPx,
-                        new int[]{0xD90E476E, 0xC8062038},
-                        Math.max(1, Math.round(1.3f * d)),
-                        0x99E0F7FF);
-            }
             if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
                 return buildLiquidGlassLayer(
                         rPx,
@@ -860,13 +566,6 @@ final class GlassDrawableFactory {
         }
 
         boolean isShelf = AppSettings.LAYOUT_SHELF.equals(mode);
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    0f,
-                    new int[]{isShelf ? 0xE80C466B : 0xF20B3D5E, 0xFA061E34},
-                    0,
-                    Color.TRANSPARENT);
-        }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return buildLiquidGlassLayer(
                     0f,
@@ -926,12 +625,9 @@ final class GlassDrawableFactory {
         boolean isShelf = AppSettings.LAYOUT_SHELF.equals(mode);
         float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, isShelf ? 14f : 12f);
         float rPx = rDp * d;
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    rPx,
-                    new int[]{isShelf ? 0xBA22D3EE : 0xAA22D3EE, isShelf ? 0x850284C7 : 0x7A0284C7},
-                    Math.max(1, Math.round((isShelf ? 1.1f : 1.0f) * d)),
-                    isShelf ? 0xD9FFFFFF : 0xCCFFFFFF);
+        Drawable aeroInd = SkinDrawableFactory.createAeroBottomDockItemIndicatorDrawable(context, rPx, isShelf);
+        if (aeroInd != null) {
+            return aeroInd;
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return buildLiquidGlassLayer(
@@ -956,12 +652,9 @@ final class GlassDrawableFactory {
         float d = ThemePaletteRegistry.density(context);
         boolean isCompact = AppSettings.LAYOUT_COMPACT.equals(mode);
         float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, isCompact ? 10f : 12f);
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    rDp * d,
-                    new int[]{0x850E476E, 0x6B082D47},
-                    Math.max(1, Math.round(1.1f * d)),
-                    0x80E0F7FF);
+        Drawable aeroModal = SkinDrawableFactory.createAeroModalItemSurfaceDrawable(context, rDp);
+        if (aeroModal != null) {
+            return aeroModal;
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return buildLiquidGlassLayer(
@@ -982,23 +675,7 @@ final class GlassDrawableFactory {
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             return createLiquidGlassFloatingPanelDrawable(context);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float d = ThemePaletteRegistry.density(context);
-            return buildAeroGelLayer(
-                    20f * d,
-                    new int[]{0xC80E476E, 0xB0062038},
-                    Math.max(1, Math.round(1.25f * d)),
-                    0x99E0F7FF);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context) || ThemePaletteRegistry.isSakuraTheme(context)) {
-            return createPillDrawable(
-                    context,
-                    ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getSurfaceColor(context), 0xF2),
-                    ThemePaletteRegistry.getBottomDockDividerColor(context),
-                    1.1f,
-                    ThemePaletteRegistry.getThemeCornerRadiusDp(context, 12f));
-        }
-        return null;
+        return SkinDrawableFactory.createSkinFoldedMenuPanelDrawable(context);
     }
 
     static Drawable createPageIndicatorDrawable(Context context) {
@@ -1017,22 +694,9 @@ final class GlassDrawableFactory {
                     0x80FFFFFF
             );
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            return buildAeroGelLayer(
-                    18f * d,
-                    new int[]{0x9922D3EE, 0x660284C7},
-                    Math.max(1, Math.round(1.2f * d)),
-                    0xB3FFFFFF
-            );
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, 18f);
-            return createPillDrawable(
-                    context,
-                    ThemePaletteRegistry.getVoidColor(context),
-                    ThemePaletteRegistry.getPrimaryAccentColor(context),
-                    ThemePaletteRegistry.isMangaInkTheme(context) ? 1.4f : 1.2f,
-                    rDp);
+        Drawable skinInd = SkinDrawableFactory.createSkinPageIndicatorDrawable(context);
+        if (skinInd != null) {
+            return skinInd;
         }
         int accent = ThemePaletteRegistry.getPrimaryAccentColor(context);
         int surface = ThemePaletteRegistry.getSurfaceColor(context);
@@ -1065,19 +729,9 @@ final class GlassDrawableFactory {
             );
             return wrapRipple(glass, 0x40FFFFFF, 18f * d);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            LayerDrawable gel = buildAeroGelLayer(
-                    18f * d,
-                    new int[]{0x800E466E, 0x66092D47},
-                    Math.max(1, Math.round(1.1f * d)),
-                    0x80E0F7FF
-            );
-            return wrapRipple(gel, 0x48FFFFFF, 18f * d);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            Drawable btn = createPillDrawable(context, ThemePaletteRegistry.getSurfaceColor(context), ThemePaletteRegistry.getBorderColor(context), 1f, rDp);
-            return wrapRipple(btn, ThemePaletteRegistry.withAlpha(accent, 0x38), rDp * d);
+        Drawable skinBtn = SkinDrawableFactory.createSkinPageButtonDrawable(context);
+        if (skinBtn != null) {
+            return skinBtn;
         }
 
         GradientDrawable gd = new GradientDrawable();
@@ -1129,63 +783,9 @@ final class GlassDrawableFactory {
             }
             return wrapFocusRipple(normal, focused, isPrimaryAccent ? 0x40FFFFFF : ThemePaletteRegistry.withAlpha(accent, 0x40), r);
         }
-        if (!id.shisen.app.ui.player.PlayerKeys.isTv() && ThemePaletteRegistry.isClassicTheme(context)) {
-            float r = 22f * d;
-            Drawable normal = isPrimaryAccent
-                    ? createPillDrawable(context, accent, accent, 0f, 22f)
-                    : createPillDrawable(context, isActiveState ? ThemePaletteRegistry.withAlpha(accent, 0x26) : 0xE610162A,
-                    isActiveState ? accent : 0xFF233252, isActiveState ? 1.2f : 1f, 22f);
-            Drawable focused = createPillDrawable(context,
-                    isPrimaryAccent ? accent : ThemePaletteRegistry.withAlpha(accent, 0x38),
-                    isPrimaryAccent ? Color.WHITE : accent, 2.2f, 22f);
-            return wrapFocusRipple(normal, focused, isPrimaryAccent ? 0x40FFFFFF : ThemePaletteRegistry.withAlpha(accent, 0x38), r);
-        }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 24f * d;
-            int[] cols = isPrimaryAccent
-                    ? new int[]{0xFF34D399, 0xFF06B6D4}
-                    : (isActiveState ? new int[]{0x99166396, 0x780B3B5E} : new int[]{0x800D3B5C, 0x66062238});
-            LayerDrawable normal = buildAeroGelLayer(
-                    r, cols, Math.max(1, Math.round(1.2f * d)),
-                    isPrimaryAccent ? 0xE6FFFFFF : (isActiveState ? 0xCC7DD3FC : 0x80E0F7FF));
-            LayerDrawable focused = buildAeroGelLayer(
-                    r, cols, Math.max(3, Math.round(2.2f * d)),
-                    isPrimaryAccent ? Color.WHITE : accent);
-            return wrapFocusRipple(normal, focused, 0x4DFFFFFF, r);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            int sur = ThemePaletteRegistry.getSurfaceColor(context);
-            Drawable normal = createPillDrawable(
-                    context,
-                    isPrimaryAccent ? accent : (isActiveState ? ThemePaletteRegistry.blendArgb(sur, accent, 0.16f) : sur),
-                    isPrimaryAccent ? accent : (isActiveState ? accent : ThemePaletteRegistry.getBorderColor(context)),
-                    isActiveState ? 1.2f : 1.0f,
-                    rDp);
-            Drawable focused = createPillDrawable(
-                    context,
-                    isPrimaryAccent ? accent : ThemePaletteRegistry.blendArgb(sur, accent, 0.28f),
-                    isPrimaryAccent ? Color.WHITE : accent,
-                    2.2f,
-                    rDp);
-            return wrapFocusRipple(normal, focused, ThemePaletteRegistry.withAlpha(accent, 0x38), rDp * d);
-        }
-        if (ThemePaletteRegistry.isSakuraTheme(context)) {
-            float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, 16f);
-            int sur = ThemePaletteRegistry.getSurfaceColor(context);
-            Drawable normal = createPillDrawable(
-                    context,
-                    isPrimaryAccent ? accent : (isActiveState ? ThemePaletteRegistry.blendArgb(sur, accent, 0.18f) : sur),
-                    isPrimaryAccent ? accent : (isActiveState ? accent : ThemePaletteRegistry.getBorderColor(context)),
-                    isActiveState ? 1.2f : 1.0f,
-                    rDp);
-            Drawable focused = createPillDrawable(
-                    context,
-                    isPrimaryAccent ? ThemePaletteRegistry.blendArgb(accent, Color.WHITE, 0.14f) : ThemePaletteRegistry.blendArgb(sur, accent, 0.28f),
-                    isPrimaryAccent ? Color.WHITE : accent,
-                    2.2f,
-                    rDp);
-            return wrapFocusRipple(normal, focused, ThemePaletteRegistry.withAlpha(accent, 0x40), rDp * d);
+        Drawable skinBtn = SkinDrawableFactory.createSkinButtonDrawable(context, isPrimaryAccent, isActiveState);
+        if (skinBtn != null) {
+            return skinBtn;
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             float radius = 24f * d;
@@ -1277,20 +877,9 @@ final class GlassDrawableFactory {
             Drawable pill = createPillDrawable(context, 0xB8081834, 0x6638BDF8, 1.1f, 17f);
             return wrapRipple(pill, ThemePaletteRegistry.withAlpha(accent, 0x40), 17f * d);
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float r = 16f * d;
-            LayerDrawable gel = buildAeroGelLayer(
-                    r,
-                    new int[]{0x940E466E, 0x73092D47},
-                    Math.max(1, Math.round(1.1f * d)),
-                    0x80E0F7FF
-            );
-            return wrapRipple(gel, 0x45FFFFFF, r);
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.isCatppuccinTheme(context) ? 0f : (ThemePaletteRegistry.isMangaInkTheme(context) ? 2f : 4f);
-            Drawable iconBox = createPillDrawable(context, ThemePaletteRegistry.getSurfaceColor(context), ThemePaletteRegistry.getBorderColor(context), 1.1f, rDp);
-            return wrapRipple(iconBox, ThemePaletteRegistry.withAlpha(accent, 0x38), rDp * d);
+        Drawable skinIcon = SkinDrawableFactory.createSkinIconButtonDrawable(context);
+        if (skinIcon != null) {
+            return skinIcon;
         }
         if (ThemePaletteRegistry.isLiquidGlassTheme(context)) {
             float radius = 14f * d;
@@ -1363,20 +952,9 @@ final class GlassDrawableFactory {
         return new LayerDrawable(new Drawable[]{base, sheen, bevel});
     }
 
-    /** Lapisan gel glossy ala Frutiger Aero / Windows Vista dengan kilau putih lengkung dan rim aqua. */
+    /** Delegasi ke {@link SkinDrawableFactory#buildAeroGelLayer} untuk kompatibilitas pemanggil internal. */
     static LayerDrawable buildAeroGelLayer(float radius, int[] bgColors, int strokePx, int strokeColor) {
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, bgColors);
-        base.setCornerRadius(radius);
-
-        GradientDrawable gelShine = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x80FFFFFF, 0x33FFFFFF, 0x04FFFFFF, 0x14E0F7FF}
-        );
-        gelShine.setCornerRadius(radius);
-        if (strokePx > 0 && strokeColor != Color.TRANSPARENT) {
-            gelShine.setStroke(strokePx, strokeColor);
-        }
-        return new LayerDrawable(new Drawable[]{base, gelShine});
+        return SkinDrawableFactory.buildAeroGelLayer(radius, bgColors, strokePx, strokeColor);
     }
 
     static Drawable wrapFocusRipple(Drawable normal, Drawable focused, int rippleColor, float cornerRadiusPx) {
@@ -1424,11 +1002,7 @@ final class GlassDrawableFactory {
                     Math.max(1, Math.round((isCompact ? 1.1f : 1.3f) * d)),
                     0x7AFFFFFF);
         } else if (ThemePaletteRegistry.isAeroTheme(context)) {
-            panel = buildAeroGelLayer(
-                    rDp * d,
-                    new int[]{0xC80E476E, 0xB8062038},
-                    Math.max(1, Math.round(1.3f * d)),
-                    0x99E0F7FF);
+            panel = SkinDrawableFactory.createAeroDialogPanelDrawable(context, rDp);
         } else {
             int strokeColor = (isShelf || (isEditorial && rDp > 2f))
                     ? ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getPrimaryAccentColor(context), 0x80)
@@ -1468,19 +1042,9 @@ final class GlassDrawableFactory {
                     0x52FFFFFF
             );
         }
-        if (ThemePaletteRegistry.isAeroTheme(context)) {
-            float d = ThemePaletteRegistry.density(context);
-            return buildAeroGelLayer(
-                    14f * d,
-                    new int[]{0x990D4166, 0x78062038},
-                    Math.max(1, Math.round(1f * d)),
-                    0x80E0F7FF
-            );
-        }
-        if (ThemePaletteRegistry.isCatppuccinTheme(context) || ThemePaletteRegistry.isYorhaTheme(context) || ThemePaletteRegistry.isMangaInkTheme(context)) {
-            float rDp = ThemePaletteRegistry.getThemeCornerRadiusDp(context, 4f);
-            int fill = ThemePaletteRegistry.isYorhaTheme(context) ? ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getSurfaceColor(context), 0xE8) : ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getVoidColor(context), 0xDE);
-            return createPillDrawable(context, fill, ThemePaletteRegistry.getBorderColor(context), ThemePaletteRegistry.isMangaInkTheme(context) ? 1.3f : 1f, rDp);
+        Drawable skinBadge = SkinDrawableFactory.createSkinBadgeDrawable(context);
+        if (skinBadge != null) {
+            return skinBadge;
         }
         return createPillDrawable(context, ThemePaletteRegistry.withAlpha(ThemePaletteRegistry.getVoidColor(context), 0xCC), ThemePaletteRegistry.getBorderColor(context), 1f, 6f);
     }

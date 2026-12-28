@@ -274,7 +274,7 @@ class PlayerEngineController {
             activity.tvSubtitles.bringToFront();
         }
 
-        activity.bindExoControlButtons();
+        activity.controlsHelper.bindExoControlButtons();
 
         activity.player.addListener(new Player.Listener() {
             @Override
@@ -330,10 +330,10 @@ class PlayerEngineController {
                 }
                 if (isPlaying) {
                     PlaybackService.onPlaybackStarted();
-                    activity.startProgressTracker();
+                    activity.controlsHelper.startProgressTracker();
                 } else {
                     PlaybackService.onPlaybackPaused();
-                    activity.stopProgressTracker();
+                    activity.controlsHelper.stopProgressTracker();
                     activity.saveCurrentPlayback();
                 }
             }
@@ -481,12 +481,12 @@ class PlayerEngineController {
             }
             if (isLandscape && !activity.gestureController.isScreenLocked()) {
                 if (visibility == View.VISIBLE) {
-                    activity.showTopBar(false, true);
+                    activity.controlsHelper.showTopBar(false, true);
                 } else {
-                    activity.hideTopBar(false);
+                    activity.controlsHelper.hideTopBar(false);
                 }
             } else {
-                activity.hideTopBar(false);
+                activity.controlsHelper.hideTopBar(false);
             }
             // Kembalikan fokus dari tombol overlay tersembunyi ke playerView saat auto-hide di TV
             if (visibility != View.VISIBLE && PlayerKeys.isTv() && !activity.isAnyDialogShowing()) {

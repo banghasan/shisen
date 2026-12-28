@@ -168,14 +168,16 @@ public class PlayerActivity extends AppCompatActivity {
     final PlayerEngineController engineController = new PlayerEngineController(this);
     final PlayerAniSkipController aniSkipController = new PlayerAniSkipController(this);
     final PlayerEpisodePanelController episodePanelController = new PlayerEpisodePanelController(this);
+    final PlayerSubtitleSyncController subtitleSyncController = new PlayerSubtitleSyncController(this);
+    final PlayerControlsHelper controlsHelper = new PlayerControlsHelper(this);
 
     // Landscape Top Bar
     LinearLayout layoutTopBar;
-    private ImageButton btnPlayerBack;
+    ImageButton btnPlayerBack;
     private TextView tvPlayerTitle;
     TextView tvSubStatus;
     private TextView tvTopQuality;
-    private TextView tvPlayerClock;
+    TextView tvPlayerClock;
     Button btnAspect;
     Button btnQuality;
     Button btnSpeed;
@@ -206,9 +208,6 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean isPortraitSynopsisExpanded = false;
     private int portraitSynopsisSeq = 0;
 
-    private BroadcastReceiver timeTickReceiver;
-    private boolean timeTickReceiverRegistered = false;
-
     // ExoPlayer Built-in Controller Buttons (Tatap OG Parity)
     View btnExoPlayPause;
     View btnExoRew;
@@ -231,10 +230,6 @@ public class PlayerActivity extends AppCompatActivity {
     private long lastHistorySaveTime = 0;
     private long lastHistorySavePosition = -1;
 
-    private final Handler progressHandler = new Handler(Looper.getMainLooper());
-    private Runnable progressRunnable;
-    private final Handler subtitleHandler = new Handler(Looper.getMainLooper());
-    private Runnable pendingSubLoadRunnable;
     final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler sleepTimerHandler = new Handler(Looper.getMainLooper());
     long sleepTimerEndElapsedMs = 0L;
@@ -280,52 +275,6 @@ public class PlayerActivity extends AppCompatActivity {
     private Dialog currentShowingDialog;
     Dialog activeQsDialog;
 
-    private final Runnable subtitleSyncRunnable = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                if (player != null && subtitleManager != null) {
-                    int pbState = player.getPlaybackState();
-                    boolean playerActive = pbState != Player.STATE_IDLE && pbState != Player.STATE_ENDED;
-                    if (playerActive && subtitleManager.isSubEnabled()) {
-                        String text = subtitleManager.getCurrentText(player.getCurrentPosition());
-                        if (text != null && !text.isEmpty()) {
-                            boolean textChanged = !text.equals(tvSubtitles.getText().toString());
-                            if (textChanged) {
-                                tvSubtitles.setText(text);
-                            }
-                            boolean becameVisible = tvSubtitles.getVisibility() != View.VISIBLE;
-                            if (becameVisible) {
-                                tvSubtitles.setVisibility(View.VISIBLE);
-                                tvSubtitles.bringToFront();
-                                if (layoutTopBar != null && layoutTopBar.getVisibility() == View.VISIBLE) {
-                                    layoutTopBar.bringToFront();
-                                }
-                            }
-                            if (textChanged || becameVisible) {
-                                tvSubtitles.requestLayout();
-                                tvSubtitles.invalidate();
-                            }
-                        } else {
-                            if (tvSubtitles.getText().length() > 0) tvSubtitles.setText("");
-                            if (tvSubtitles.getVisibility() != View.GONE) {
-                                tvSubtitles.setVisibility(View.GONE);
-                            }
-                        }
-                    } else {
-                        if (tvSubtitles.getText().length() > 0) tvSubtitles.setText("");
-                        if (tvSubtitles.getVisibility() != View.GONE) {
-                            tvSubtitles.setVisibility(View.GONE);
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
-            if (isActivityRunning) {
-                subtitleHandler.postDelayed(this, 50);
-            }
-        }
-    };
-
     void updateKeepScreenOn(boolean keepOn) {
         if (keepOn) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -340,7 +289,7 @@ public class PlayerActivity extends AppCompatActivity {
     void expireSleepTimer() {
         if (isFinishing() || isDestroyed()) return;
         updateKeepScreenOn(false);
-        stopProgressTracker();
+        controlsHelper.stopProgressTracker();
         if (player != null) {
             if (player.isPlaying()) {
                 player.pause();
@@ -433,7 +382,7 @@ public class PlayerActivity extends AppCompatActivity {
 
         initViews();
         pipHelper.registerPipReceiver();
-        setupSubtitleManager();
+        subtitleSyncController.setupSubtitleManager();
         engineController.setupPlayer();
         episodePanelController.setupPortraitRecycler();
         gestureController.setupGestureControls();
@@ -487,7 +436,7 @@ public class PlayerActivity extends AppCompatActivity {
         tvSubStatus = findViewById(R.id.tv_sub_status);
         tvTopQuality = findViewById(R.id.tv_top_quality);
         tvPlayerClock = findViewById(R.id.tv_player_clock);
-        updateTopClock();
+        controlsHelper.updateTopClock();
         btnAspect = findViewById(R.id.btn_aspect);
         btnQuality = findViewById(R.id.btn_quality);
         btnSpeed = findViewById(R.id.btn_speed);
@@ -847,51 +796,6 @@ public class PlayerActivity extends AppCompatActivity {
         btnPortraitServer.setText(label);
     }
 
-    private void setupSubtitleManager() {
-        subtitleManager.setListener(new SubtitleManager.SubtitleStateListener() {
-            @Override
-            public void onSubtitleLoaded(String label, int count) {
-                runOnUiThread(() -> {
-                    if (subtitleManager == null || !subtitleManager.isSubEnabled()) return;
-                    tvSubStatus.setText(getString(R.string.player_sub_status_lines, label, count));
-                    String activeLang = subtitleManager.getActiveLanguage();
-                    String shortLabel = "id".equalsIgnoreCase(activeLang) ? "Sub: ID"
-                            : ("en".equalsIgnoreCase(activeLang) ? "Sub: EN" : "Sub: ON");
-                    btnPortraitSub.setText(shortLabel);
-                    btnPortraitSub.setAlpha(1.0f);
-                    enforceExoSubButtonReady();
-                    updateAudioSyncForLoadedSubtitles();
-                });
-            }
-
-            @Override
-            public void onSubtitleLoading(String message) {
-                runOnUiThread(() -> {
-                    if (subtitleManager == null || !subtitleManager.isSubEnabled()) return;
-                    tvSubStatus.setText("Subtitle: " + message);
-                    enforceExoSubButtonReady();
-                });
-            }
-
-            @Override
-            public void onSubtitleError(String error) {
-                runOnUiThread(() -> {
-                    if (subtitleManager == null || !subtitleManager.isSubEnabled()) return;
-                    tvSubStatus.setText("Sub: " + error);
-                    enforceExoSubButtonReady();
-                });
-            }
-
-            @Override
-            public void onSubtitleStatusToast(String message) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || message == null || message.isEmpty()) return;
-                    Toast.makeText(PlayerActivity.this, message, Toast.LENGTH_SHORT).show();
-                });
-            }
-        });
-    }
-
     private void setupClickListeners() {
         btnPortraitBack.setOnClickListener(v -> {
             HapticHelper.performClick(v);
@@ -998,254 +902,6 @@ public class PlayerActivity extends AppCompatActivity {
         engineController.initNotificationPermissionLauncher();
     }
 
-    private void showTopBar(boolean animate) {
-        showTopBar(animate, layoutController.isLandscapeLayoutActive());
-    }
-
-    private void updateTopClock() {
-        if (tvPlayerClock == null) return;
-        String now = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date());
-        tvPlayerClock.setText(now);
-    }
-
-    void showTopBar(boolean animate, boolean isLandscape) {
-        if (layoutTopBar == null) return;
-        if (!isLandscape || gestureController.isScreenLocked()) {
-            layoutTopBar.setVisibility(View.GONE);
-            return;
-        }
-
-        boolean isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        if (isInPip) {
-            layoutTopBar.setVisibility(View.GONE);
-            return;
-        }
-
-        updateTopClock();
-        if (btnScreenLock != null) {
-            btnScreenLock.setVisibility(PlayerKeys.isTv() ? View.GONE : View.VISIBLE);
-        }
-        if (tvPlayerClock != null) {
-            tvPlayerClock.setVisibility(View.VISIBLE);
-        }
-        layoutTopBar.setVisibility(View.VISIBLE);
-        layoutTopBar.setAlpha(1.0f);
-        layoutTopBar.bringToFront();
-    }
-
-    void hideTopBar(boolean animate) {
-        if (layoutTopBar == null) return;
-        layoutTopBar.setVisibility(View.GONE);
-        layoutTopBar.setAlpha(1.0f);
-    }
-
-    void bindExoControlButtons() {
-        playerView.post(() -> {
-            View controlsBg = playerView.findViewById(androidx.media3.ui.R.id.exo_controls_background);
-            if (controlsBg != null) {
-                controlsBg.setBackgroundResource(R.drawable.bg_exo_controls_scrim);
-            }
-
-            View exoBottomBar = playerView.findViewById(androidx.media3.ui.R.id.exo_bottom_bar);
-            if (exoBottomBar != null) {
-                exoBottomBar.setBackgroundResource(R.drawable.bg_player_bottom_scrim);
-            }
-
-            View posView = playerView.findViewById(androidx.media3.ui.R.id.exo_position);
-            if (posView instanceof TextView) {
-                ((TextView) posView).setTextColor(0xFFF5F5F7);
-                ((TextView) posView).setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            }
-
-            View durView = playerView.findViewById(androidx.media3.ui.R.id.exo_duration);
-            if (durView instanceof TextView) {
-                ((TextView) durView).setTextColor(0xFFA1A1A6);
-                ((TextView) durView).setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            }
-
-            int exoAccent = AnimeThemeManager.getPrimaryAccentColor(this);
-            TimeBar timeBar = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
-            if (timeBar instanceof DefaultTimeBar) {
-                DefaultTimeBar dtb = (DefaultTimeBar) timeBar;
-                dtb.setPlayedColor(exoAccent);
-                dtb.setScrubberColor(exoAccent);
-                dtb.setBufferedColor(AnimeThemeManager.withAlpha(exoAccent, 0x66));
-                dtb.setUnplayedColor(0x33FFFFFF);
-                dtb.setKeyTimeIncrement(10000);
-                dtb.addListener(new TimeBar.OnScrubListener() {
-                    @Override
-                    public void onScrubStart(TimeBar timeBar, long position) {
-                        HapticHelper.performClick(playerView);
-                    }
-
-                    @Override
-                    public void onScrubMove(TimeBar timeBar, long position) {
-                        HapticHelper.performTick(playerView);
-                    }
-
-                    @Override
-                    public void onScrubStop(TimeBar timeBar, long position, boolean canceled) {
-                        HapticHelper.performClick(playerView);
-                    }
-                });
-            }
-
-            // 1. Play / Pause Center
-            btnExoPlayPause = playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause);
-            if (btnExoPlayPause == null) {
-                btnExoPlayPause = playerView.findViewById(androidx.media3.ui.R.id.exo_play);
-            }
-            if (btnExoPlayPause != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoPlayPause, AnimeThemeManager.createExoButtonDrawable(this, true));
-                if (btnExoPlayPause instanceof ImageView) {
-                    boolean playing = player != null && player.isPlaying();
-                    ((ImageView) btnExoPlayPause).setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-                }
-            }
-
-            // 2. Rewind (-10s sinkron dengan ikon ic_replay_10 & double-tap)
-            btnExoRew = playerView.findViewById(androidx.media3.ui.R.id.exo_rew);
-            if (btnExoRew == null) {
-                btnExoRew = playerView.findViewById(androidx.media3.ui.R.id.exo_rew_with_amount);
-            }
-            if (btnExoRew != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoRew, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoRew.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    seekRelative(-10000);
-                    gestureController.showRippleFeedback(tvRippleLeft);
-                });
-            }
-
-            // 3. Fast Forward (+10s sinkron dengan ikon ic_forward_10 & double-tap)
-            btnExoFfwd = playerView.findViewById(androidx.media3.ui.R.id.exo_ffwd);
-            if (btnExoFfwd == null) {
-                btnExoFfwd = playerView.findViewById(androidx.media3.ui.R.id.exo_ffwd_with_amount);
-            }
-            if (btnExoFfwd != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoFfwd, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoFfwd.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    seekRelative(10000);
-                    gestureController.showRippleFeedback(tvRippleRight);
-                });
-            }
-
-            // 4. Next & Prev Episode
-            btnExoNext = playerView.findViewById(androidx.media3.ui.R.id.exo_next);
-            if (btnExoNext != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoNext, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoNext.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    playNextEpisode();
-                });
-            }
-
-            btnExoPrev = playerView.findViewById(androidx.media3.ui.R.id.exo_prev);
-            if (btnExoPrev != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoPrev, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoPrev.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    playPrevEpisode();
-                });
-            }
-            episodePanelController.updateNextPrevButtons();
-
-            // 5. Subtitle Button (CC)
-            btnExoSub = playerView.findViewById(androidx.media3.ui.R.id.exo_subtitle);
-            if (btnExoSub != null) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoSub, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoSub.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    dialogsHelper.showSubtitleSelectorDialog();
-                });
-                enforceExoSubButtonReady();
-            }
-
-            // 6. Picture-in-Picture (exo_vr)
-            btnExoPip = playerView.findViewById(androidx.media3.ui.R.id.exo_vr);
-            if (btnExoPip != null) {
-                boolean showPip = !PlayerKeys.isTv() && pipHelper.isPipSupported();
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoPip, AnimeThemeManager.createExoButtonDrawable(this, false));
-                if (btnExoPip instanceof ImageView) {
-                    ((ImageView) btnExoPip).setImageResource(R.drawable.ic_pip);
-                }
-                btnExoPip.setVisibility(showPip ? View.VISIBLE : View.GONE);
-                btnExoPip.setEnabled(showPip);
-                btnExoPip.setClickable(showPip);
-                btnExoPip.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    pipHelper.enterPipMode();
-                });
-            }
-
-            // 7. Settings Button
-            btnExoSettings = playerView.findViewById(androidx.media3.ui.R.id.exo_settings);
-            if (btnExoSettings != null) {
-                btnExoSettings.setVisibility(View.VISIBLE);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnExoSettings, AnimeThemeManager.createExoButtonDrawable(this, false));
-                btnExoSettings.setOnClickListener(v -> {
-                    HapticHelper.performClick(v);
-                    dialogsHelper.showPlayerUnifiedSettingsDialog();
-                });
-            }
-
-            // 8. Fullscreen / Aspect Ratio (sembunyikan di TV agar D-pad tidak memicu zoom; rasio tetap ada di Quick Settings)
-            btnExoFullscreen = playerView.findViewById(androidx.media3.ui.R.id.exo_fullscreen);
-            if (btnExoFullscreen != null) {
-                if (PlayerKeys.isTv()) {
-                    btnExoFullscreen.setVisibility(View.GONE);
-                    btnExoFullscreen.setFocusable(false);
-                } else {
-                    btnExoFullscreen.setVisibility(View.VISIBLE);
-                    AnimeThemeManager.applyBackgroundPreservingPadding(
-                            btnExoFullscreen, AnimeThemeManager.createExoButtonDrawable(this, false));
-                    btnExoFullscreen.setOnClickListener(v -> {
-                        HapticHelper.performClick(v);
-                        if (layoutController.isLandscapeLayoutActive()) {
-                            cycleAspectRatio();
-                        } else {
-                            toggleFullscreen();
-                        }
-                    });
-                    btnExoFullscreen.setOnLongClickListener(v -> {
-                        HapticHelper.performClick(v);
-                        if (layoutController.isLandscapeLayoutActive()) {
-                            cycleAspectRatio();
-                        } else {
-                            toggleFullscreen();
-                        }
-                        return true;
-                    });
-                }
-            }
-
-            View[] focusableControls = {
-                    btnExoPlayPause, btnExoRew, btnExoFfwd, btnExoPrev, btnExoNext,
-                    btnExoSub, btnExoPip, btnExoSettings, btnExoFullscreen,
-                    btnPlayerBack, btnSkipOpEd
-            };
-            for (View ctrl : focusableControls) {
-                if (ctrl != null && !(PlayerKeys.isTv() && ctrl == btnExoFullscreen)) {
-                    ctrl.setFocusable(true);
-                    id.shisen.app.util.TvFocusHelper.attachFocusScale(ctrl, 1.12f);
-                }
-            }
-            if (btnPlayerBack != null && btnExoPlayPause != null && btnExoPlayPause.getId() != View.NO_ID) {
-                btnPlayerBack.setNextFocusDownId(btnExoPlayPause.getId());
-            }
-            layoutController.updateControllerResponsiveLayout(layoutController.isLandscapeLayoutActive(), isControllerVisible);
-        });
-    }
-
     void enforceExoSubButtonReady() {
         if (btnExoSub != null) {
             btnExoSub.setVisibility(View.VISIBLE);
@@ -1336,21 +992,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         // Reset subtitle cues & pending load callback for new episode
-        if (pendingSubLoadRunnable != null) {
-            subtitleHandler.removeCallbacks(pendingSubLoadRunnable);
-            pendingSubLoadRunnable = null;
-        }
-        subtitleManager.clearCues();
-        manualSyncOverride = false;
-        if (audioSyncEngine != null) {
-            audioSyncEngine.resetEpisode();
-            audioSyncEngine.setMaskedIntervals(null);
-            audioSyncEngine.setActive(false);
-        }
-        if (tvSubtitles != null) {
-            tvSubtitles.setText("");
-            tvSubtitles.setVisibility(View.GONE);
-        }
+        subtitleSyncController.clearForNewEpisode();
 
         final int reqSeq = ++streamLoadSeq;
         if (allowOffline && anime != null && anime.slug != null && !anime.slug.isEmpty()) {
@@ -1425,13 +1067,9 @@ public class PlayerActivity extends AppCompatActivity {
 
                     // Beri prioritas throughput 400ms pertama untuk ExoPlayer mengunduh manifest & chunk video awal
                     // sebelum SubtitleManager memulai pencarian/translasi fansub di background
-                    if (pendingSubLoadRunnable != null) {
-                        subtitleHandler.removeCallbacks(pendingSubLoadRunnable);
-                    }
-                    pendingSubLoadRunnable = () -> {
-                        loadDefaultSubtitle(source.subtitles, getSafeAnimeTitle(), ep.number);
-                    };
-                    subtitleHandler.postDelayed(pendingSubLoadRunnable, 400);
+                    subtitleSyncController.scheduleDelayedSubtitleLoad(
+                            () -> loadDefaultSubtitle(source.subtitles, getSafeAnimeTitle(), ep.number),
+                            400);
                 });
             }
 
@@ -1853,37 +1491,11 @@ public class PlayerActivity extends AppCompatActivity {
         aniSkipController.loadSkipTimes(source, ep, isOfflinePlayback, isTokuplaySource(source));
     }
 
-    void startProgressTracker() {
-        stopProgressTracker();
-        progressRunnable = new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (player != null && player.isPlaying()) {
-                        aniSkipController.checkSkipTimes();
-                        saveCurrentPlayback(false);
-                    }
-                } catch (Throwable ignored) {}
-                if (isActivityRunning) {
-                    progressHandler.postDelayed(this, 1000);
-                }
-            }
-        };
-        progressHandler.postDelayed(progressRunnable, 1000);
-    }
-
-    void stopProgressTracker() {
-        if (progressRunnable != null) {
-            progressHandler.removeCallbacks(progressRunnable);
-            progressRunnable = null;
-        }
-    }
-
     void saveCurrentPlayback() {
         saveCurrentPlayback(false);
     }
 
-    private void saveCurrentPlayback(boolean force) {
+    void saveCurrentPlayback(boolean force) {
         try {
             if (player == null || anime == null || episodeList.isEmpty() || currentIndex >= episodeList.size()) return;
             Episode ep = episodeList.get(currentIndex);
@@ -1935,7 +1547,7 @@ public class PlayerActivity extends AppCompatActivity {
         episodePanelController.playPrevEpisode();
     }
 
-    private void toggleFullscreen() {
+    void toggleFullscreen() {
         if (!layoutController.isLandscapeLayoutActive()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else {
@@ -2333,19 +1945,6 @@ public class PlayerActivity extends AppCompatActivity {
         AppSettings.setSubtitleRateScale(this, anime.slug, prov, subtitleManager.getSubtitleRateScale());
     }
 
-    void updateAudioSyncForLoadedSubtitles() {
-        if (audioSyncEngine == null || subtitleManager == null) return;
-        List<SubtitleCue> snapshot = subtitleManager.getActiveCuesSnapshot();
-        audioSyncEngine.setSubtitleTimeline(snapshot, subtitleManager.getSubtitleRateScale());
-        boolean autoWanted = !snapshot.isEmpty()
-                && subtitleManager.isSubEnabled()
-                && AppSettings.isSubtitleAutoSyncEnabled(this)
-                && !manualSyncOverride
-                && (isCurrentRawProvider() || subtitleManager.isUnalignedExternalSource());
-        audioSyncEngine.setActive(autoWanted);
-        dialogsHelper.refreshSyncDialogLiveState();
-    }
-
     void applySleepTimer(int presetMinutes) {
         sleepTimerHandler.removeCallbacks(sleepTimerTickRunnable);
         sleepTimerEndElapsedMs = 0L;
@@ -2400,7 +1999,7 @@ public class PlayerActivity extends AppCompatActivity {
     public void showTvController(boolean requestPrimaryFocus) {
         if (playerView == null) return;
         playerView.showController();
-        showTopBar(false, true);
+        controlsHelper.showTopBar(false, true);
         if (requestPrimaryFocus && btnExoPlayPause != null) {
             btnExoPlayPause.post(btnExoPlayPause::requestFocus);
         }
@@ -2410,7 +2009,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (playerView != null) {
             playerView.hideController();
         }
-        hideTopBar(false);
+        controlsHelper.hideTopBar(false);
         if (PlayerKeys.isTv() && playerView != null) {
             View cur = getCurrentFocus();
             if (cur == null || cur == btnPlayerBack || cur == btnSkipOpEd) {
@@ -2465,9 +2064,9 @@ public class PlayerActivity extends AppCompatActivity {
             boolean isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
             if (!gestureController.isScreenLocked() && !isInPip) {
                 if (playerView != null) playerView.showController();
-                showTopBar(false, true);
+                controlsHelper.showTopBar(false, true);
             } else {
-                hideTopBar(false);
+                controlsHelper.hideTopBar(false);
             }
             btnPortraitFullscreen.setText(R.string.player_minimize);
 
@@ -2490,7 +2089,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             if (viewPlayerSeamDivider != null) viewPlayerSeamDivider.setVisibility(View.VISIBLE);
             layoutPortraitBottom.setVisibility(View.VISIBLE);
-            hideTopBar(false);
+            controlsHelper.hideTopBar(false);
             btnPortraitFullscreen.setText(R.string.player_fullscreen);
 
             View root = findViewById(R.id.layout_player_root);
@@ -2543,7 +2142,7 @@ public class PlayerActivity extends AppCompatActivity {
                 playerView.hideController();
                 playerView.setUseController(false);
             }
-            hideTopBar(false);
+            controlsHelper.hideTopBar(false);
             if (layoutPortraitBottom != null) layoutPortraitBottom.setVisibility(View.GONE);
             if (btnScreenLock != null) btnScreenLock.setVisibility(View.GONE);
             if (hudOsd != null) hudOsd.setVisibility(View.GONE);
@@ -2591,26 +2190,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (root != null) {
             root.requestApplyInsets();
         }
-        updateTopClock();
-        if (!timeTickReceiverRegistered) {
-            if (timeTickReceiver == null) {
-                timeTickReceiver = new BroadcastReceiver() {
-                    @Override
-                    public void onReceive(Context context, Intent intent) {
-                        updateTopClock();
-                    }
-                };
-            }
-            try {
-                registerReceiver(timeTickReceiver, new IntentFilter(Intent.ACTION_TIME_TICK));
-                timeTickReceiverRegistered = true;
-            } catch (Throwable ignored) {}
-        }
+        controlsHelper.registerTimeTickReceiver();
         episodePanelController.registerDownloadListener();
         episodePanelController.refreshPortraitDownloads();
         episodePanelController.syncProgressMap();
-        subtitleHandler.removeCallbacks(subtitleSyncRunnable);
-        subtitleHandler.post(subtitleSyncRunnable);
+        subtitleSyncController.startSyncLoop();
     }
 
     @Override
@@ -2620,19 +2204,14 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         isActivityRunning = false;
-        if (timeTickReceiverRegistered && timeTickReceiver != null) {
-            try {
-                unregisterReceiver(timeTickReceiver);
-            } catch (IllegalArgumentException ignored) {}
-            timeTickReceiverRegistered = false;
-        }
+        controlsHelper.unregisterTimeTickReceiver(false);
         episodePanelController.unregisterDownloadListener();
-        subtitleHandler.removeCallbacks(subtitleSyncRunnable);
+        subtitleSyncController.stopSyncLoop();
         if (player != null) {
             player.pause();
         }
         updateKeepScreenOn(false);
-        stopProgressTracker();
+        controlsHelper.stopProgressTracker();
         saveCurrentPlayback(true);
     }
 
@@ -2643,7 +2222,7 @@ public class PlayerActivity extends AppCompatActivity {
             player.pause();
         }
         updateKeepScreenOn(false);
-        stopProgressTracker();
+        controlsHelper.stopProgressTracker();
         saveCurrentPlayback(true);
 
         // Fase 2.1(b): Pause di background lebih dari 3 menit → hentikan service & release player
@@ -2713,23 +2292,17 @@ public class PlayerActivity extends AppCompatActivity {
         backgroundStopHandler.removeCallbacks(backgroundStopRunnable);
         backgroundStopHandler.removeCallbacksAndMessages(null);
         gestureController.cleanup();
-        subtitleHandler.removeCallbacksAndMessages(null);
+        subtitleSyncController.cleanup();
         mainHandler.removeCallbacksAndMessages(null);
         sleepTimerHandler.removeCallbacksAndMessages(null);
         tvSleepTimerRowValue = null;
-        progressHandler.removeCallbacksAndMessages(null);
+        controlsHelper.cleanup();
         pipHelper.unregisterPipReceiver();
-        if (timeTickReceiverRegistered && timeTickReceiver != null) {
-            try {
-                unregisterReceiver(timeTickReceiver);
-            } catch (IllegalArgumentException ignored) {}
-            timeTickReceiverRegistered = false;
-            timeTickReceiver = null;
-        }
+        controlsHelper.unregisterTimeTickReceiver(true);
         isActivityRunning = false;
         episodePanelController.unregisterDownloadListener();
-        subtitleHandler.removeCallbacks(subtitleSyncRunnable);
-        stopProgressTracker();
+        subtitleSyncController.stopSyncLoop();
+        controlsHelper.stopProgressTracker();
         if (player != null) {
             saveCurrentPlayback(true);
         }

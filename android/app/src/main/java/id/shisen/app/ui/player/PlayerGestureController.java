@@ -118,11 +118,11 @@ class PlayerGestureController {
                         || (activity.playerView != null && activity.playerView.isControllerFullyVisible());
                 if (isControlsShowing) {
                     if (activity.playerView != null) activity.playerView.hideController();
-                    activity.hideTopBar(false);
+                    activity.controlsHelper.hideTopBar(false);
                 } else {
                     if (activity.playerView != null) activity.playerView.showController();
                     if (activity.layoutController.isLandscapeLayoutActive()) {
-                        activity.showTopBar(false, true);
+                        activity.controlsHelper.showTopBar(false, true);
                     }
                 }
                 return true;
@@ -386,7 +386,7 @@ class PlayerGestureController {
             activity.playerView.hideController();
             activity.playerView.setUseController(false);
         }
-        activity.hideTopBar(false);
+        activity.controlsHelper.hideTopBar(false);
         if (activity.btnSkipOpEd != null) activity.btnSkipOpEd.setVisibility(View.GONE);
         showSafetyUnlockPill();
         HapticHelper.performClick(activity.layoutSafetyUnlock != null ? activity.layoutSafetyUnlock : activity.playerView);
@@ -411,7 +411,7 @@ class PlayerGestureController {
             activity.playerView.showController();
         }
         if (activity.layoutController.isLandscapeLayoutActive()) {
-            activity.showTopBar(false, true);
+            activity.controlsHelper.showTopBar(false, true);
         }
         if (showFeedback) {
             HapticHelper.performClick(activity.layoutSafetyUnlock != null ? activity.layoutSafetyUnlock : activity.playerView);

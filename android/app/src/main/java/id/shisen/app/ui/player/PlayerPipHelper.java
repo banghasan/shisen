@@ -168,7 +168,7 @@ class PlayerPipHelper {
         if (activity.playerView != null) {
             activity.playerView.hideController();
         }
-        activity.hideTopBar(false);
+        activity.controlsHelper.hideTopBar(false);
         if (activity.layoutPortraitBottom != null) activity.layoutPortraitBottom.setVisibility(View.GONE);
         if (activity.btnScreenLock != null) activity.btnScreenLock.setVisibility(View.GONE);
 

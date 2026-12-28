@@ -96,29 +96,22 @@ public class MainActivity extends AppCompatActivity {
 
     // Top Aurora Bar & Dynamic Fluid Search Views
     private FrameLayout layoutAuroraTop;
-    private LinearLayout layoutTopNormal;
     private ImageView ivHeaderEmblem;
-    private TextView tvAppLogo;
-    private TextView tvAppLogoKanji;
+    TextView tvAppLogo;
+    TextView tvAppLogoKanji;
     public TextView tvCurrentMenuBadge;
     private ProgressBar pbLoading;
-    private LinearLayout btnSearchTrigger;
     private int currentHeaderTopInset = 0;
-
-    private LinearLayout layoutTopSearchFluid;
-    private ImageButton btnCollapseSearch;
-    private EditText etSearch;
-    private ImageView btnClearSearch;
 
     // Main Feed Views
     private SwipeRefreshLayout swipeRefresh;
-    private RecyclerView rvGrid;
+    RecyclerView rvGrid;
     boolean pendingGridLayoutAnim = false;
     private LinearLayout layoutEmpty;
     private TextView tvEmptyTitle;
     private TextView tvEmptyDesc;
 
-    private id.shisen.app.ui.DeviceNav deviceNav;
+    id.shisen.app.ui.DeviceNav deviceNav;
 
     // Menu Items in Folded Floating Menu / TV Left Rail
     public View menuItemMusim, menuItemAiring, menuItemJadwal, menuItemRiwayat, menuItemFavorit, menuItemKatalog, menuItemGenre, menuItemSettings;
@@ -135,13 +128,13 @@ public class MainActivity extends AppCompatActivity {
         return currentTab;
     }
 
-    private AnimeAdapter gridAdapter;
+    AnimeAdapter gridAdapter;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final HomeFeedCoordinator feedCoordinator = new HomeFeedCoordinator(this, mainHandler);
-    private final HomeSubFilterController subFilterController = new HomeSubFilterController(this);
-    private final HomePaginationController paginationController = new HomePaginationController(this, mainHandler);
-    private Runnable searchDebounceRunnable;
-    private boolean suppressSearchWatch = false;
+    final HomeSubFilterController subFilterController = new HomeSubFilterController(this);
+    final HomePaginationController paginationController = new HomePaginationController(this, mainHandler);
+    final HomeSearchController searchController = new HomeSearchController(this, mainHandler);
+    private final HomeLayoutChromeHelper layoutChromeHelper = new HomeLayoutChromeHelper(this);
 
     private int lastBoundOrientation = -1;
 
@@ -152,7 +145,6 @@ public class MainActivity extends AppCompatActivity {
     private String selectedTokuFormat = "ALL";
     private String selectedTokuStatus = "ALL";
     private final List<String> tokuCategories = new ArrayList<>(TokuplayClient.DEFAULT_CATEGORIES);
-    private boolean isSearchExpanded = false;
     boolean focusGridOnNextLoad = false;
 
     public boolean isTokusatsuMode() {
@@ -164,7 +156,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public boolean isSearchExpanded() {
-        return isSearchExpanded;
+        return searchController.isExpanded();
     }
 
     public boolean focusFirstGridItem() {
@@ -367,7 +359,7 @@ public class MainActivity extends AppCompatActivity {
         deviceNav = new id.shisen.app.ui.DeviceNav(this);
         deviceNav.init(getWindow().getDecorView());
         setupWindowInsets();
-        setupRecyclerView();
+        layoutChromeHelper.setupRecyclerView();
         setupListeners();
         setupBackHandler();
         AniListClient.setSafeModeEnabled(AppSettings.isSafeMode(this));
@@ -545,44 +537,7 @@ public class MainActivity extends AppCompatActivity {
         if (pbLoading != null) {
             pbLoading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
         }
-        if (btnSearchTrigger != null) {
-            int searchIconTint = isLiquidGlassTheme ? headerIconTint : accent;
-            for (int i = 0; i < btnSearchTrigger.getChildCount(); i++) {
-                View child = btnSearchTrigger.getChildAt(i);
-                if (child instanceof ImageView) {
-                    ((ImageView) child).setImageTintList(android.content.res.ColorStateList.valueOf(searchIconTint));
-                }
-            }
-            if (!isTv) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnSearchTrigger, AnimeThemeManager.createSaoHeaderSearchDrawable(this, false));
-            } else {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnSearchTrigger, AnimeThemeManager.createTvFocusDrawable(this, false));
-            }
-        }
-        if (btnCollapseSearch != null) {
-            btnCollapseSearch.setImageTintList(android.content.res.ColorStateList.valueOf(isLiquidGlassTheme ? headerIconTint : accent));
-            if (isTv) {
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        btnCollapseSearch, AnimeThemeManager.createTvFocusDrawable(this, false));
-            }
-        }
-        if (layoutTopSearchFluid != null) {
-            layoutTopSearchFluid.setBackground(null);
-            if (isTv) {
-                View searchInputBox = findViewById(R.id.layout_search_input_box);
-                AnimeThemeManager.applyBackgroundPreservingPadding(
-                        searchInputBox != null ? searchInputBox : layoutTopSearchFluid,
-                        AnimeThemeManager.createSearchCapsuleDrawable(this));
-            } else if (layoutTopSearchFluid instanceof ViewGroup && ((ViewGroup) layoutTopSearchFluid).getChildCount() > 1) {
-                View searchInputBox = ((ViewGroup) layoutTopSearchFluid).getChildAt(1);
-                if (searchInputBox != null) {
-                    AnimeThemeManager.applyBackgroundPreservingPadding(
-                            searchInputBox, AnimeThemeManager.createSaoHeaderSearchDrawable(this, true));
-                }
-            }
-        }
+        searchController.applyTheme(isTv, isLiquidGlassTheme, accent, headerIconTint);
         if (!isTv && layoutAuroraTop != null) {
             AnimeThemeManager.applyBackgroundPreservingPadding(
                     layoutAuroraTop, AnimeThemeManager.createAuroraHeaderDrawable(this, currentHeaderTopInset));
@@ -620,64 +575,12 @@ public class MainActivity extends AppCompatActivity {
         if (settingsViewController != null) {
             settingsViewController.applyTheme();
         }
-        applyLayoutModeChrome();
-    }
-
-    /** Menyesuaikan tipografi header, jarak, & tombol split sesuai 4 mode tata letak Mobile. */
-    private void applyLayoutModeChrome() {
-        if (id.shisen.app.ui.player.PlayerKeys.isTv()) return;
-        String mode = AppSettings.getUiLayoutMode(this);
-        boolean isEditorial = AppSettings.LAYOUT_EDITORIAL.equals(mode);
-        boolean isCompact = AppSettings.LAYOUT_COMPACT.equals(mode);
-        boolean isShelf = AppSettings.LAYOUT_SHELF.equals(mode);
-        boolean hasSidebar = findViewById(R.id.layout_tv_side_rail) != null;
-        float d = getResources().getDisplayMetrics().density;
-
-        if (tvAppLogo != null && !hasSidebar) {
-            tvAppLogo.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                    isEditorial ? 17f : (isCompact ? 14.5f : 16f));
-            tvAppLogo.setLetterSpacing(isEditorial ? 0.16f : (isCompact ? 0.06f : (isShelf ? 0.09f : 0.10f)));
-        }
-        if (tvAppLogoKanji != null && !hasSidebar) {
-            boolean hasKanji = !TextUtils.isEmpty(getString(R.string.app_logo_kanji));
-            int screenWidthDp = Math.round(getResources().getDisplayMetrics().widthPixels / d);
-            tvAppLogoKanji.setVisibility((!isCompact && hasKanji && screenWidthDp >= 350) ? View.VISIBLE : View.GONE);
-        }
-        if (!hasSidebar) {
-            int screenWidthDp = Math.round(getResources().getDisplayMetrics().widthPixels / d);
-            updatePortraitHeaderCompactness(screenWidthDp, d);
-        }
-        if (tvCurrentMenuBadge != null) {
-            tvCurrentMenuBadge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                    isEditorial ? 9.5f : (isCompact ? 8.5f : 9f));
-            tvCurrentMenuBadge.setLetterSpacing(isEditorial ? 0.09f : (isCompact ? 0.04f : 0.06f));
-        }
-        subFilterController.applyLayoutPadding(
-                Math.round(12f * d),
-                Math.round((isCompact ? 2f : (isEditorial || isShelf ? 6f : 5f)) * d));
-        paginationController.applySplitSize(Math.round(44f * d));
-    }
-
-    /** Mencegah overflow header portrait pada layar sempit (320-399dp) dengan tombol cari ikon ringkas. */
-    private void updatePortraitHeaderCompactness(int availWidthDp, float density) {
-        if (btnSearchTrigger == null || id.shisen.app.ui.player.PlayerKeys.isTv()) return;
-        boolean showSearchLabel = availWidthDp >= 400;
-        for (int i = 0; i < btnSearchTrigger.getChildCount(); i++) {
-            View child = btnSearchTrigger.getChildAt(i);
-            if (child instanceof TextView) {
-                child.setVisibility(showSearchLabel ? View.VISIBLE : View.GONE);
-            }
-        }
-        int padH = Math.round((showSearchLabel ? 8f : 0f) * density);
-        int padV = Math.round(6f * density);
-        if (btnSearchTrigger.getPaddingLeft() != padH || btnSearchTrigger.getPaddingTop() != padV) {
-            btnSearchTrigger.setPadding(padH, padV, padH, padV);
-        }
+        layoutChromeHelper.applyLayoutModeChrome();
     }
 
     /* package */ void applyUiLayoutMode() {
         if (id.shisen.app.ui.player.PlayerKeys.isTv()) return;
-        syncAdapterLayoutMode(true);
+        layoutChromeHelper.syncAdapterLayoutMode(true);
         if (!isTokusatsuMode && (currentTab == MainTab.AIRING || currentTab == MainTab.KATALOG)
                 && gridAdapter != null && gridAdapter.getItemCount() > 0) {
             List<Anime> snapshot = gridAdapter.getItemsSnapshot();
@@ -689,7 +592,7 @@ public class MainActivity extends AppCompatActivity {
                 gridAdapter.updateFeed(null, snapshot);
             }
         }
-        applyLayoutModeChrome();
+        layoutChromeHelper.applyLayoutModeChrome();
         if (deviceNav != null) {
             deviceNav.updateNavigationChrome();
         }
@@ -705,30 +608,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private boolean shouldAllowSwimlanesForCurrentFeed() {
+    boolean shouldAllowSwimlanesForCurrentFeed() {
         // Mode LAYOUT_SHELF kini memakai Etalase Sorotan (Hero + grid 2 kolom), bukan swimlane horizontal.
         return false;
-    }
-
-    private void syncAdapterLayoutMode(boolean clearPool) {
-        if (id.shisen.app.ui.player.PlayerKeys.isTv() || gridAdapter == null) return;
-        if (clearPool && rvGrid != null) {
-            rvGrid.getRecycledViewPool().clear();
-        }
-        if (rvGrid != null && rvGrid.getLayoutManager() instanceof GridLayoutManager) {
-            GridLayoutManager glm = (GridLayoutManager) rvGrid.getLayoutManager();
-            int nextSpan = calculateGridSpan();
-            if (glm.getSpanCount() != nextSpan) {
-                glm.setSpanCount(nextSpan);
-            }
-        }
-        gridAdapter.setLayoutMode(AppSettings.getUiLayoutMode(this), shouldAllowSwimlanesForCurrentFeed());
     }
 
     private void initViews() {
         layoutMainRoot = findViewById(R.id.layout_main_root);
         layoutAuroraTop = findViewById(R.id.layout_aurora_top);
-        layoutTopNormal = findViewById(R.id.layout_top_normal);
         ivHeaderEmblem = findViewById(R.id.iv_header_emblem);
         tvAppLogo = findViewById(R.id.tv_app_logo);
         tvAppLogoKanji = findViewById(R.id.tv_app_logo_kanji);
@@ -743,8 +630,6 @@ public class MainActivity extends AppCompatActivity {
         }
         tvCurrentMenuBadge = findViewById(R.id.tv_current_menu_badge);
         pbLoading = findViewById(R.id.pb_header_loading);
-        btnSearchTrigger = findViewById(R.id.btn_search_trigger);
-        id.shisen.app.util.MotionHelper.attachLiquidGlassTouch(btnSearchTrigger);
         View btnSurpriseTrigger = findViewById(R.id.btn_surprise_trigger);
         if (btnSurpriseTrigger != null) {
             id.shisen.app.util.MotionHelper.attachLiquidGlassTouch(btnSurpriseTrigger);
@@ -763,11 +648,7 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
-        layoutTopSearchFluid = findViewById(R.id.layout_top_search_fluid);
-        btnCollapseSearch = findViewById(R.id.btn_collapse_search);
-        etSearch = findViewById(R.id.et_search);
-        btnClearSearch = findViewById(R.id.btn_clear_search);
-
+        searchController.bindViews();
         subFilterController.bindViews();
 
         swipeRefresh = findViewById(R.id.swipe_refresh);
@@ -846,7 +727,7 @@ public class MainActivity extends AppCompatActivity {
             }
             if (!hasSidebar && !id.shisen.app.ui.player.PlayerKeys.isTv()) {
                 int availWidthDp = Math.round((getResources().getDisplayMetrics().widthPixels - leftInset - rightInset) / density);
-                updatePortraitHeaderCompactness(availWidthDp, density);
+                layoutChromeHelper.updatePortraitHeaderCompactness(availWidthDp, density);
                 if (tvAppLogoKanji != null) {
                     boolean hasKanji = !TextUtils.isEmpty(getString(R.string.app_logo_kanji));
                     tvAppLogoKanji.setVisibility((!isCompact && hasKanji && availWidthDp >= 350) ? View.VISIBLE : View.GONE);
@@ -886,54 +767,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void setupRecyclerView() {
-        if (gridAdapter == null) {
-            gridAdapter = new AnimeAdapter(this);
-        }
-        gridAdapter.setOnSwimlaneMoreClickListener(tag -> {
-            if ("schedule".equals(tag)) {
-                selectMenuItem(MainTab.JADWAL);
-            } else if ("airing".equals(tag)) {
-                selectMenuItem(MainTab.AIRING);
-            } else {
-                selectMenuItem(MainTab.KATALOG);
-            }
-        });
-        gridAdapter.setLayoutMode(AppSettings.getUiLayoutMode(this), shouldAllowSwimlanesForCurrentFeed());
-        int gridSpan = calculateGridSpan();
-        GridLayoutManager glm = new GridLayoutManager(this, gridSpan);
-        glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override
-            public int getSpanSize(int position) {
-                int type = gridAdapter.getItemViewType(position);
-                if (type == AnimeAdapter.VIEW_TYPE_HERO
-                        || type == AnimeAdapter.VIEW_TYPE_HEADER
-                        || type == AnimeAdapter.VIEW_TYPE_SWIMLANE) {
-                    return glm.getSpanCount(); // Spans full columns for Hero, Headers, & Swimlanes
-                }
-                return 1;
-            }
-        });
-        rvGrid.setLayoutManager(glm);
-        rvGrid.setItemViewCacheSize(12);
-        rvGrid.setAdapter(gridAdapter);
-        applyMotionPreference();
-
-        paginationController.attachScrollListener(rvGrid);
-    }
-
-    private int calculateGridSpan() {
-        float density = getResources().getDisplayMetrics().density;
-        int widthDp = (int) (getResources().getDisplayMetrics().widthPixels / density);
-        if (deviceNav != null) {
-            return deviceNav.getGridSpan(widthDp);
-        }
-        if (widthDp >= 920) return 5;
-        if (widthDp >= 640) return 4;
-        if (widthDp >= 480) return 3;
-        return 2;
-    }
-
     @Override
     public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -942,7 +775,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (rvGrid != null && rvGrid.getLayoutManager() instanceof GridLayoutManager) {
-            ((GridLayoutManager) rvGrid.getLayoutManager()).setSpanCount(calculateGridSpan());
+            ((GridLayoutManager) rvGrid.getLayoutManager()).setSpanCount(layoutChromeHelper.calculateGridSpan());
             if (gridAdapter != null) {
                 gridAdapter.notifyDataSetChanged();
             }
@@ -953,8 +786,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void rebindOrientationLayout(int newOrientation) {
-        String savedSearch = etSearch != null ? etSearch.getText().toString() : "";
-        boolean wasSearchExpanded = isSearchExpanded;
+        String savedSearch = searchController.getRawQuery();
+        boolean wasSearchExpanded = searchController.isExpanded();
         boolean wasEmpty = layoutEmpty != null && layoutEmpty.getVisibility() == View.VISIBLE;
 
         lastBoundOrientation = newOrientation;
@@ -971,27 +804,14 @@ public class MainActivity extends AppCompatActivity {
         deviceNav = new id.shisen.app.ui.DeviceNav(this);
         deviceNav.init(getWindow().getDecorView());
         setupWindowInsets();
-        setupRecyclerView();
+        layoutChromeHelper.setupRecyclerView();
 
         // Pulihkan query sebelum setupListeners() agar TextWatcher tidak memicu fetch ulang
-        if (etSearch != null && !savedSearch.isEmpty()) {
-            etSearch.setText(savedSearch);
-            etSearch.setSelection(savedSearch.length());
-        }
-        if (btnClearSearch != null) {
-            btnClearSearch.setVisibility(savedSearch.trim().isEmpty() ? View.GONE : View.VISIBLE);
-        }
+        searchController.restoreQueryBeforeListeners(savedSearch);
 
         setupListeners();
 
-        if (wasSearchExpanded) {
-            isSearchExpanded = true;
-            if (layoutTopNormal != null) layoutTopNormal.setVisibility(View.GONE);
-            if (layoutTopSearchFluid != null) {
-                layoutTopSearchFluid.setVisibility(View.VISIBLE);
-                layoutTopSearchFluid.setAlpha(1.0f);
-            }
-        }
+        searchController.restoreExpandedState(wasSearchExpanded);
 
         updateModeUI();
         updateTabsUI();
@@ -1059,121 +879,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 2. Dynamic Fluid Searchbar Transitions
-        btnSearchTrigger.setOnClickListener(v -> {
-            HapticHelper.performClick(v);
-            expandFluidSearch();
-        });
-
-        btnCollapseSearch.setOnClickListener(v -> {
-            HapticHelper.performClick(v);
-            collapseFluidSearch();
-        });
-
-        // Search text watcher & debouncing
-        etSearch.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                String q = s.toString().trim();
-                btnClearSearch.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
-
-                if (searchDebounceRunnable != null) {
-                    mainHandler.removeCallbacks(searchDebounceRunnable);
-                }
-                if (suppressSearchWatch) return;
-                if (!q.isEmpty() && q.length() >= 2) {
-                    searchDebounceRunnable = () -> performSearch(q);
-                    mainHandler.postDelayed(searchDebounceRunnable, 500);
-                } else if (before > 0 && q.isEmpty()) {
-                    paginationController.resetPage();
-                    updateTabsUI();
-                    updateSubFilterUI();
-                    loadCurrentFeed();
-                }
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {}
-        });
-
-        btnClearSearch.setOnClickListener(v -> {
-            HapticHelper.performClick(v);
-            if (etSearch != null) etSearch.requestFocus();
-            etSearch.setText("");
-        });
-
-        etSearch.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                String q = etSearch.getText().toString().trim();
-                if (!q.isEmpty()) {
-                    hideKeyboard();
-                    focusGridOnNextLoad = true;
-                    performSearch(q);
-                }
-                return true;
-            }
-            return false;
-        });
-
-        etSearch.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    hideKeyboard();
-                    if (focusFirstGridItem()) {
-                        return true;
-                    }
-                    if (rvGrid != null) {
-                        return rvGrid.requestFocus();
-                    }
-                } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    return true;
-                } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    int sel = etSearch.getSelectionStart();
-                    if (sel <= 0 && btnCollapseSearch != null) {
-                        btnCollapseSearch.requestFocus();
-                        return true;
-                    }
-                } else if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                    String q = etSearch.getText().toString().trim();
-                    if (!q.isEmpty()) {
-                        hideKeyboard();
-                        focusGridOnNextLoad = true;
-                        performSearch(q);
-                        return true;
-                    }
-                }
-            }
-            return false;
-        });
-
-        if (btnCollapseSearch != null) {
-            btnCollapseSearch.setOnKeyListener((v, keyCode, event) -> {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        etSearch.requestFocus();
-                        return true;
-                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        hideKeyboard();
-                        if (focusFirstGridItem()) {
-                            return true;
-                        }
-                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                        return true;
-                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        if (deviceNav != null) {
-                            View railSearch = findViewById(R.id.btn_search_trigger);
-                            if (railSearch != null) {
-                                railSearch.requestFocus();
-                                return true;
-                            }
-                        }
-                    }
-                }
-                return false;
-            });
-        }
+        searchController.setupListeners();
 
         // 3. Contextual Action Button (Riwayat: Hapus Semua, Katalog: Reset Filter, Genre: Pilih Genre)
         TextView btnClearHistoryAll = subFilterController.getClearHistoryAllButton();
@@ -1250,7 +956,7 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (isSearchExpanded) {
+                if (searchController.isExpanded()) {
                     collapseFluidSearch();
                     if (deviceNav != null) {
                         deviceNav.handleBackPressed();
@@ -1291,8 +997,8 @@ public class MainActivity extends AppCompatActivity {
         isTokusatsuMode = enabled;
         AppSettings.setTokusatsuMode(this, enabled);
         paginationController.resetPage();
-        if (isSearchExpanded || (etSearch != null && etSearch.getText().length() > 0)) {
-            collapseSearchInternal(false);
+        if (searchController.hasQueryOrExpanded()) {
+            searchController.collapseSearchInternal(false);
         }
         if (enabled) {
             currentTokuTab = TokuTab.KATALOG;
@@ -1331,9 +1037,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateModeUI() {
-        if (etSearch != null) {
-            etSearch.setHint(isTokusatsuMode ? R.string.toku_search_hint : R.string.menu_search);
-        }
+        searchController.updateHint(isTokusatsuMode);
         if (tvMenuKatalog != null) {
             tvMenuKatalog.setText(isTokusatsuMode ? R.string.toku_menu_catalog : R.string.menu_catalog);
         }
@@ -1352,8 +1056,8 @@ public class MainActivity extends AppCompatActivity {
         currentTokuTab = tab;
         paginationController.resetPage();
         pendingGridLayoutAnim = (tab != TokuTab.PENGATURAN);
-        if (isSearchExpanded || (etSearch != null && etSearch.getText().length() > 0)) {
-            collapseSearchInternal(false);
+        if (searchController.hasQueryOrExpanded()) {
+            searchController.collapseSearchInternal(false);
         }
         updateTabsUI();
         updateSubFilterUI();
@@ -1426,8 +1130,8 @@ public class MainActivity extends AppCompatActivity {
         currentTab = tab;
         paginationController.resetPage();
         pendingGridLayoutAnim = (tab != MainTab.PENGATURAN);
-        if (isSearchExpanded || (etSearch != null && etSearch.getText().length() > 0)) {
-            collapseSearchInternal(false);
+        if (searchController.hasQueryOrExpanded()) {
+            searchController.collapseSearchInternal(false);
         }
         updateTabsUI();
         updateSubFilterUI();
@@ -1439,7 +1143,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void updateTabsUI() {
+    void updateTabsUI() {
         if (deviceNav != null) {
             deviceNav.onTabChanged(currentTab);
         }
@@ -1471,109 +1175,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // --- DYNAMIC FLUID SEARCHBOX LOGIC ---
-
-    private void expandFluidSearch() {
-        if (isSearchExpanded) return;
-        isSearchExpanded = true;
-        if (deviceNav != null) deviceNav.onTabChanged(currentTab);
-
-        layoutTopNormal.animate().cancel();
-        layoutTopNormal.animate()
-                .alpha(0f)
-                .setDuration(150)
-                .withEndAction(() -> layoutTopNormal.setVisibility(View.GONE))
-                .start();
-
-        layoutTopSearchFluid.animate().cancel();
-        layoutTopSearchFluid.setVisibility(View.VISIBLE);
-        layoutTopSearchFluid.setAlpha(0f);
-        if (id.shisen.app.util.MotionHelper.isLiquidGlassMotionActive(this)) {
-            layoutTopSearchFluid.setScaleX(0.94f);
-            layoutTopSearchFluid.animate()
-                    .alpha(1.0f)
-                    .scaleX(1.0f)
-                    .setDuration(420L)
-                    .setInterpolator(id.shisen.app.util.MotionHelper.LIQUID_SPRING)
-                    .withLayer()
-                    .start();
-            View searchBox = id.shisen.app.ui.player.PlayerKeys.isTv()
-                    ? findViewById(R.id.layout_search_input_box)
-                    : ((layoutTopSearchFluid instanceof ViewGroup && ((ViewGroup) layoutTopSearchFluid).getChildCount() > 1)
-                            ? ((ViewGroup) layoutTopSearchFluid).getChildAt(1)
-                            : layoutTopSearchFluid);
-            View sheenTarget = searchBox != null ? searchBox : layoutTopSearchFluid;
-            sheenTarget.post(() -> id.shisen.app.util.MotionHelper.playGlassSheen(sheenTarget, true));
-        } else {
-            layoutTopSearchFluid.setScaleX(1.0f);
-            layoutTopSearchFluid.animate().alpha(1.0f).setDuration(200).start();
-        }
-
-        etSearch.requestFocus();
-        mainHandler.postDelayed(this::showKeyboard, 100);
-    }
-
     public void collapseFluidSearch() {
-        collapseSearchInternal(true);
-    }
-
-    private void collapseSearchInternal(boolean reloadIfCleared) {
-        if (searchDebounceRunnable != null) {
-            mainHandler.removeCallbacks(searchDebounceRunnable);
-        }
-        boolean wasExpanded = isSearchExpanded;
-        isSearchExpanded = false;
-        hideKeyboard();
-
-        String prevQuery = etSearch != null ? etSearch.getText().toString().trim() : "";
-        if (etSearch != null && etSearch.getText().length() > 0) {
-            suppressSearchWatch = true;
-            etSearch.setText("");
-            suppressSearchWatch = false;
-        }
-
-        if (wasExpanded && layoutTopSearchFluid != null && layoutTopNormal != null) {
-            layoutTopSearchFluid.animate().cancel();
-            layoutTopSearchFluid.animate()
-                    .alpha(0f)
-                    .setDuration(150)
-                    .withEndAction(() -> {
-                        layoutTopSearchFluid.setVisibility(View.GONE);
-                        layoutTopSearchFluid.setScaleX(1.0f);
-                    })
-                    .start();
-
-            layoutTopNormal.animate().cancel();
-            layoutTopNormal.setVisibility(View.VISIBLE);
-            layoutTopNormal.setAlpha(0f);
-            layoutTopNormal.animate().alpha(1.0f).setDuration(200).start();
-        }
-
-        if (reloadIfCleared && !prevQuery.isEmpty()) {
-            paginationController.resetPage();
-            updateTabsUI();
-            updateSubFilterUI();
-            loadCurrentFeed();
-        }
-    }
-
-    private void showKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT);
-        }
-    }
-
-    private void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null && getCurrentFocus() != null) {
-            imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
-        }
+        searchController.collapseFluidSearch();
     }
 
     // --- CONTEXTUAL SUB-FILTER BAR (Tatap Parity) ---
 
-    private void updateSubFilterUI() {
+    void updateSubFilterUI() {
         subFilterController.updateSubFilterUI(null);
     }
 
@@ -1644,7 +1252,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String getCacheKeyForPage(int page) {
-        String searchQuery = etSearch != null ? etSearch.getText().toString().trim() : "";
+        String searchQuery = searchController.getQuery();
         return feedCoordinator.buildCacheKey(
                 isTokusatsuMode,
                 currentTab,
@@ -1664,7 +1272,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderFeedList(List<Anime> rawList, boolean hasNextPage, int pageSize) {
         final List<Anime> result = AppSettings.filterSafe(this, rawList);
-        syncAdapterLayoutMode(false);
+        layoutChromeHelper.syncAdapterLayoutMode(false);
         if (result != null && !result.isEmpty()) {
             layoutEmpty.setVisibility(View.GONE);
             rvGrid.setVisibility(View.VISIBLE);
@@ -1724,7 +1332,7 @@ public class MainActivity extends AppCompatActivity {
         if (scrollSettingsView != null) scrollSettingsView.setVisibility(View.GONE);
         if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
 
-        String searchQuery = etSearch.getText().toString().trim();
+        String searchQuery = searchController.getQuery();
         final int page = paginationController.getCurrentPage();
         if (!searchQuery.isEmpty()) {
             performSearch(searchQuery, page);
@@ -1924,15 +1532,13 @@ public class MainActivity extends AppCompatActivity {
         return CatalogFilterDialogs.getGenreSlug(genreTitle);
     }
 
-    private void performSearch(String query) {
+    void performSearch(String query) {
         paginationController.resetPage();
         performSearch(query, 1);
     }
 
     private void performSearch(String query, int page) {
-        if (searchDebounceRunnable != null) {
-            mainHandler.removeCallbacks(searchDebounceRunnable);
-        }
+        searchController.cancelPendingDebounce();
         final int reqSeq = ++feedLoadSeq;
         if (scrollSettingsView != null) scrollSettingsView.setVisibility(View.GONE);
         if (swipeRefresh != null) swipeRefresh.setVisibility(View.VISIBLE);
@@ -2054,7 +1660,7 @@ public class MainActivity extends AppCompatActivity {
         boolean tabAllowed = currentTab == MainTab.MUSIM
                 || (isShowcase && (currentTab == MainTab.AIRING || currentTab == MainTab.KATALOG));
         return tabAllowed && paginationController.getCurrentPage() == 1
-                && (etSearch == null || etSearch.getText().toString().trim().isEmpty());
+                && searchController.getQuery().isEmpty();
     }
 
     private View getActiveNavView() {
@@ -2108,7 +1714,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void displayResultsPreFiltered(List<Anime> list, String emptyTitle, String emptyDesc, int pageSize, boolean hasNextPage, boolean hasStaleData) {
         setLoading(false);
-        syncAdapterLayoutMode(false);
+        layoutChromeHelper.syncAdapterLayoutMode(false);
         if (list == null || list.isEmpty()) {
             if (paginationController.getCurrentPage() > 1) {
                 paginationController.decrementPage();
@@ -2150,7 +1756,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private boolean isFocusInTopGridRow(View focus) {
+    boolean isFocusInTopGridRow(View focus) {
         if (focus == null || rvGrid == null) return false;
         View parentCard = focus;
         while (parentCard != null && parentCard.getParent() != rvGrid) {
@@ -2166,7 +1772,7 @@ public class MainActivity extends AppCompatActivity {
         if (gridAdapter != null && gridAdapter.getItemViewType(0) == AnimeAdapter.VIEW_TYPE_HERO) {
             return pos == 0;
         }
-        return pos < calculateGridSpan();
+        return pos < layoutChromeHelper.calculateGridSpan();
     }
 
     private boolean focusTopBarControl() {
@@ -2197,29 +1803,11 @@ public class MainActivity extends AppCompatActivity {
             int keyCode = event.getKeyCode();
             View focus = getCurrentFocus();
 
-            if (isSearchExpanded) {
-                // Dari search box atau collapse button, D-Pad Down langsung beralih ke konten anime
-                if (focus == etSearch || focus == btnCollapseSearch || focus == btnClearSearch) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        hideKeyboard();
-                        if (focusFirstGridItem()) {
-                            return true;
-                        }
-                        if (rvGrid != null) {
-                            return rvGrid.requestFocus();
-                        }
-                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                        // Di atas search box tidak ada elemen lain; tahan fokus agar tidak crash/terlempar
-                        return true;
-                    }
-                }
-                // Dari item baris paling atas di anime grid, D-Pad Up kembali ke search box
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && isFocusInTopGridRow(focus)) {
-                    if (etSearch != null && etSearch.requestFocus()) {
-                        return true;
-                    }
-                }
-            } else if (id.shisen.app.ui.player.PlayerKeys.isTv()) {
+            Boolean searchHandled = searchController.handleDispatchKeyEvent(keyCode, focus);
+            if (searchHandled != null) {
+                return searchHandled;
+            }
+            if (!searchController.isExpanded() && id.shisen.app.ui.player.PlayerKeys.isTv()) {
                 // Pastikan Hero/grid baris atas mudah naik ke pagination/topbar & turun kembali ke konten
                 HorizontalScrollView scrollSubFilters = subFilterController.getScrollSubFilters();
                 LinearLayout layoutSubChips = subFilterController.getLayoutSubChips();

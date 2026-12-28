@@ -10,9 +10,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class SubtitleManager {
@@ -57,6 +55,55 @@ public class SubtitleManager {
 
     private boolean isExternalFallbackEnabled() {
         return movieContext || rawFallbackContext;
+    }
+
+    boolean isRawFallbackContext() {
+        return rawFallbackContext;
+    }
+
+    Context getContext() {
+        return context;
+    }
+
+    boolean isLoadCurrent(int loadId) {
+        return loadId == currentLoadId.get();
+    }
+
+    void notifyLoading(String message) {
+        if (listener != null) listener.onSubtitleLoading(message);
+    }
+
+    void notifyError(String error) {
+        if (listener != null) listener.onSubtitleError(error);
+    }
+
+    void applyExternalIndonesianResult(int loadId, List<SubtitleCue> cleanedCues, String label) {
+        synchronized (this) {
+            if (loadId != currentLoadId.get()) return;
+            setActiveCues(cleanedCues);
+            activeLabel = label;
+            activeLanguage = "id";
+            activeEngine = "smart_merge";
+            if (listener != null) listener.onSubtitleLoaded(activeLabel, activeCues.size());
+        }
+    }
+
+    void runGtxFallbackFromHelper(List<SubtitleCue> enCues, String sourceUrl, String sourceLang, int loadId, boolean forceRefresh) {
+        runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
+    }
+
+    void onExternalSourceForGtx(int loadId, List<SubtitleCue> srcCues, String sourceUrl, String resolvedLang, boolean forceRefresh) {
+        if (loadId != currentLoadId.get()) return;
+        if (srcCues == null || srcCues.isEmpty()) {
+            if (listener != null) listener.onSubtitleError("Tidak ada subtitle bawaan");
+            return;
+        }
+        if ("en".equalsIgnoreCase(resolvedLang)) {
+            synchronized (this) {
+                sourceEnglishCues = srcCues;
+            }
+        }
+        runGtxFallback(srcCues, sourceUrl, resolvedLang, loadId, forceRefresh);
     }
 
     public SubtitleManager(Context context) {
@@ -302,210 +349,9 @@ public class SubtitleManager {
             }
 
             // Coba cari rilis subtitle Indonesia dari AnimeTosho (Tier 1)
-            AnimeToshoClient.searchAsync(title, episode, movieContext, false, new AnimeToshoClient.SearchCallback() {
-                @Override
-                public void onSuccess(List<AnimeToshoClient.SubtitleSearchResult> results) {
-                    if (loadId != currentLoadId.get()) return;
-                    if (!results.isEmpty()) {
-                        tryAnimeToshoCandidate(results, 0, finalSrcCues, title, episode, sourceTrack, sourceLang, loadId, forceRefresh);
-                    } else {
-                        runOpenSubtitlesFallback(finalSrcCues, title, episode, sourceTrack.url, sourceLang, loadId, forceRefresh);
-                    }
-                }
-
-                @Override
-                public void onError(String error) {
-                    if (loadId != currentLoadId.get()) return;
-                    runOpenSubtitlesFallback(finalSrcCues, title, episode, sourceTrack.url, sourceLang, loadId, forceRefresh);
-                }
-            });
+            ExternalSubtitleSearchHelper.searchAnimeToshoAndMerge(
+                    SubtitleManager.this, finalSrcCues, title, episode, sourceTrack.url, sourceLang, loadId, forceRefresh);
         }).start();
-    }
-
-    static boolean isSaneDialogueSubtitle(List<SubtitleCue> cues, boolean isMovie) {
-        if (cues == null || cues.isEmpty()) return false;
-        return isMovie || cues.size() >= 12;
-    }
-
-    private void tryAnimeToshoCandidate(List<AnimeToshoClient.SubtitleSearchResult> results, int idx,
-                                        List<SubtitleCue> finalSrcCues, String title, int episode,
-                                        SubtitleTrack sourceTrack, String sourceLang, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        int limit = Math.min(results.size(), 3);
-        if (idx >= limit) {
-            runOpenSubtitlesFallback(finalSrcCues, title, episode, sourceTrack.url, sourceLang, loadId, forceRefresh);
-            return;
-        }
-        AnimeToshoClient.downloadAndParseAsync(results.get(idx).downloadUrl, new AnimeToshoClient.DownloadCallback() {
-            @Override
-            public void onSuccess(List<SubtitleCue> atCues) {
-                if (loadId != currentLoadId.get()) return;
-                if (!isSaneDialogueSubtitle(atCues, movieContext)) {
-                    tryAnimeToshoCandidate(results, idx + 1, finalSrcCues, title, episode, sourceTrack, sourceLang, loadId, forceRefresh);
-                    return;
-                }
-                List<SubtitleCue> cleanedCues;
-                boolean hasTimingRef = !finalSrcCues.isEmpty();
-                if (hasTimingRef) {
-                    long offset = SubtitleMergeEngine.estimateOptimalOffset(finalSrcCues, atCues);
-                    Map<Integer, String> translatedGaps = new HashMap<>();
-                    if ("en".equalsIgnoreCase(sourceLang)) {
-                        List<int[]> unmatched = SubtitleMergeEngine.findUnmatchedBuiltinIndices(finalSrcCues, atCues, offset);
-                        if (!unmatched.isEmpty() && unmatched.size() <= 180) {
-                            List<SubtitleCue> gapCues = new ArrayList<>();
-                            List<Integer> gapIndices = new ArrayList<>();
-                            for (int[] pair : unmatched) {
-                                gapIndices.add(pair[0]);
-                                gapCues.add(finalSrcCues.get(pair[0]));
-                            }
-                            List<String> trTexts = GtxTranslator.translateBatchSync(context, gapCues);
-                            for (int g = 0; g < gapIndices.size(); g++) {
-                                if (g < trTexts.size() && !SmartLexicon.isLikelyUntranslatedEnglish(gapCues.get(g).text, trTexts.get(g))) {
-                                    translatedGaps.put(gapIndices.get(g), trTexts.get(g));
-                                }
-                            }
-                        }
-                    }
-
-                    SubtitleMergeEngine.MergeResult mr = SubtitleMergeEngine.merge(finalSrcCues, atCues, offset, translatedGaps);
-                    if (!SubtitleMergeEngine.isMatchValid(mr, finalSrcCues.size(), atCues.size())) {
-                        tryAnimeToshoCandidate(results, idx + 1, finalSrcCues, title, episode, sourceTrack, sourceLang, loadId, forceRefresh);
-                        return;
-                    }
-                    cleanedCues = new ArrayList<>(mr.mergedCues.size());
-                    for (SubtitleCue c : mr.mergedCues) {
-                        cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                    }
-                } else {
-                    cleanedCues = new ArrayList<>(atCues.size());
-                    for (SubtitleCue c : atCues) {
-                        cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                    }
-                }
-
-                synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
-                    setActiveCues(cleanedCues);
-                    activeLabel = "Bahasa Indonesia [Fansub & Merge]";
-                    activeLanguage = "id";
-                    activeEngine = "smart_merge";
-                    if (listener != null) listener.onSubtitleLoaded(activeLabel, activeCues.size());
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                tryAnimeToshoCandidate(results, idx + 1, finalSrcCues, title, episode, sourceTrack, sourceLang, loadId, forceRefresh);
-            }
-        });
-    }
-
-    private void runOpenSubtitlesFallback(List<SubtitleCue> enCues, String title, int episode, String sourceUrl, String sourceLang, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        if (listener != null) listener.onSubtitleLoading("Mencari di OpenSubtitles...");
-        OpenSubtitlesClient.searchAsync(title, episode, movieContext, "id", new OpenSubtitlesClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<OpenSubtitlesClient.SubtitleSearchResult> results) {
-                if (loadId != currentLoadId.get()) return;
-                if (!results.isEmpty()) {
-                    tryOpenSubtitlesCandidate(results, 0, enCues, title, episode, sourceUrl, sourceLang, loadId, forceRefresh);
-                } else if (enCues.isEmpty()) {
-                    resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-                } else {
-                    runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                if (loadId != currentLoadId.get()) return;
-                if (enCues.isEmpty()) {
-                    resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-                } else {
-                    runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
-                }
-            }
-        });
-    }
-
-    private void tryOpenSubtitlesCandidate(List<OpenSubtitlesClient.SubtitleSearchResult> results, int idx,
-                                           List<SubtitleCue> enCues, String title, int episode,
-                                           String sourceUrl, String sourceLang, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        int limit = Math.min(results.size(), 3);
-        if (idx >= limit) {
-            if (enCues.isEmpty()) {
-                resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-            } else {
-                runGtxFallback(enCues, sourceUrl, sourceLang, loadId, forceRefresh);
-            }
-            return;
-        }
-        OpenSubtitlesClient.downloadAndParseAsync(results.get(idx).downloadUrl, new OpenSubtitlesClient.DownloadCallback() {
-            @Override
-            public void onSuccess(List<SubtitleCue> osCues) {
-                if (loadId != currentLoadId.get()) return;
-                if (!isSaneDialogueSubtitle(osCues, movieContext)) {
-                    tryOpenSubtitlesCandidate(results, idx + 1, enCues, title, episode, sourceUrl, sourceLang, loadId, forceRefresh);
-                    return;
-                }
-                List<SubtitleCue> cleanedCues;
-                boolean hasTimingRef = !enCues.isEmpty();
-                if (hasTimingRef) {
-                    long offset = SubtitleMergeEngine.estimateOptimalOffset(enCues, osCues);
-                    Map<Integer, String> translatedGaps = new HashMap<>();
-                    if ("en".equalsIgnoreCase(sourceLang)) {
-                        List<int[]> unmatched = SubtitleMergeEngine.findUnmatchedBuiltinIndices(enCues, osCues, offset);
-                        if (!unmatched.isEmpty() && unmatched.size() <= 180) {
-                            List<SubtitleCue> gapCues = new ArrayList<>();
-                            List<Integer> gapIndices = new ArrayList<>();
-                            for (int[] pair : unmatched) {
-                                gapIndices.add(pair[0]);
-                                gapCues.add(enCues.get(pair[0]));
-                            }
-                            List<String> trTexts = GtxTranslator.translateBatchSync(context, gapCues);
-                            for (int g = 0; g < gapIndices.size(); g++) {
-                                if (g < trTexts.size() && !SmartLexicon.isLikelyUntranslatedEnglish(gapCues.get(g).text, trTexts.get(g))) {
-                                    translatedGaps.put(gapIndices.get(g), trTexts.get(g));
-                                }
-                            }
-                        }
-                    }
-
-                    SubtitleMergeEngine.MergeResult mr = SubtitleMergeEngine.merge(enCues, osCues, offset, translatedGaps);
-                    if (!SubtitleMergeEngine.isMatchValid(mr, enCues.size(), osCues.size())) {
-                        tryOpenSubtitlesCandidate(results, idx + 1, enCues, title, episode, sourceUrl, sourceLang, loadId, forceRefresh);
-                        return;
-                    }
-
-                    List<SubtitleCue> pronounAdjusted = SmartLexicon.automateOpenSubtitlesPronouns(mr.mergedCues, "id", 2, 10.0);
-                    cleanedCues = new ArrayList<>(pronounAdjusted.size());
-                    for (SubtitleCue c : pronounAdjusted) {
-                        cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                    }
-                } else {
-                    List<SubtitleCue> pronounAdjusted = SmartLexicon.automateOpenSubtitlesPronouns(osCues, "id", 2, 10.0);
-                    cleanedCues = new ArrayList<>(pronounAdjusted.size());
-                    for (SubtitleCue c : pronounAdjusted) {
-                        cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                    }
-                }
-
-                synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
-                    setActiveCues(cleanedCues);
-                    activeLabel = "Bahasa Indonesia [OpenSubtitles & Merge]";
-                    activeLanguage = "id";
-                    activeEngine = "smart_merge";
-                    if (listener != null) listener.onSubtitleLoaded(activeLabel, activeCues.size());
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                tryOpenSubtitlesCandidate(results, idx + 1, enCues, title, episode, sourceUrl, sourceLang, loadId, forceRefresh);
-            }
-        });
     }
 
     private void runGtxFallback(List<SubtitleCue> enCues, String sourceUrl, int loadId, boolean forceRefresh) {
@@ -692,7 +538,7 @@ public class SubtitleManager {
             unalignedExternalSource = true;
         }
         if (listener != null) listener.onSubtitleLoading("Mencari soft-sub English...");
-        resolveExternalSourceCues(title, episode, movieContext, false, (enCues, sourceLabel, sourceUrl, lang) -> {
+        ExternalSubtitleSearchHelper.resolveExternalSourceCues(title, episode, movieContext, false, (enCues, sourceLabel, sourceUrl, lang) -> {
             if (loadId != currentLoadId.get()) return;
             if (enCues == null || enCues.isEmpty()) {
                 if (listener != null) listener.onSubtitleError("Soft-sub English tidak ditemukan online");
@@ -718,135 +564,7 @@ public class SubtitleManager {
             clearCues();
             unalignedExternalSource = true;
         }
-        if (listener != null) listener.onSubtitleLoading("Mencari subtitle online (AnimeTosho/OpenSubtitles/Kitsunekko)...");
-        AnimeToshoClient.searchAsync(title, episode, movieContext, false, new AnimeToshoClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<AnimeToshoClient.SubtitleSearchResult> idRes) {
-                if (loadId != currentLoadId.get()) return;
-                if (idRes != null && !idRes.isEmpty()) {
-                    tryOnlineIdAnimeToshoCandidate(idRes, 0, title, episode, loadId, forceRefresh);
-                } else {
-                    fallbackOnlineIdOpenSubtitles(title, episode, loadId, forceRefresh);
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                if (loadId != currentLoadId.get()) return;
-                fallbackOnlineIdOpenSubtitles(title, episode, loadId, forceRefresh);
-            }
-        });
-    }
-
-    private void tryOnlineIdAnimeToshoCandidate(List<AnimeToshoClient.SubtitleSearchResult> idRes, int idx,
-                                                String title, int episode, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        if (idx >= Math.min(idRes.size(), 3)) {
-            fallbackOnlineIdOpenSubtitles(title, episode, loadId, forceRefresh);
-            return;
-        }
-        AnimeToshoClient.downloadAndParseAsync(idRes.get(idx).downloadUrl, new AnimeToshoClient.DownloadCallback() {
-            @Override
-            public void onSuccess(List<SubtitleCue> cues) {
-                if (loadId != currentLoadId.get()) return;
-                if (!isSaneDialogueSubtitle(cues, movieContext)) {
-                    tryOnlineIdAnimeToshoCandidate(idRes, idx + 1, title, episode, loadId, forceRefresh);
-                    return;
-                }
-                List<SubtitleCue> cleanedCues = new ArrayList<>(cues.size());
-                for (SubtitleCue c : cues) {
-                    cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                }
-                synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
-                    setActiveCues(cleanedCues);
-                    activeLabel = "Bahasa Indonesia [AnimeTosho]";
-                    activeLanguage = "id";
-                    activeEngine = "smart_merge";
-                    if (listener != null) listener.onSubtitleLoaded(activeLabel, activeCues.size());
-                }
-            }
-
-            @Override
-            public void onError(String err) {
-                tryOnlineIdAnimeToshoCandidate(idRes, idx + 1, title, episode, loadId, forceRefresh);
-            }
-        });
-    }
-
-    private void fallbackOnlineIdOpenSubtitles(String title, int episode, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        OpenSubtitlesClient.searchAsync(title, episode, movieContext, "id", new OpenSubtitlesClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<OpenSubtitlesClient.SubtitleSearchResult> osId) {
-                if (loadId != currentLoadId.get()) return;
-                if (osId != null && !osId.isEmpty()) {
-                    tryOnlineIdOpenSubtitlesCandidate(osId, 0, title, episode, loadId, forceRefresh);
-                } else {
-                    resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-                }
-            }
-
-            @Override
-            public void onError(String err) {
-                if (loadId != currentLoadId.get()) return;
-                resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-            }
-        });
-    }
-
-    private void tryOnlineIdOpenSubtitlesCandidate(List<OpenSubtitlesClient.SubtitleSearchResult> osId, int idx,
-                                                   String title, int episode, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        if (idx >= Math.min(osId.size(), 3)) {
-            resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
-            return;
-        }
-        OpenSubtitlesClient.downloadAndParseAsync(osId.get(idx).downloadUrl, new OpenSubtitlesClient.DownloadCallback() {
-            @Override
-            public void onSuccess(List<SubtitleCue> cues) {
-                if (loadId != currentLoadId.get()) return;
-                if (!isSaneDialogueSubtitle(cues, movieContext)) {
-                    tryOnlineIdOpenSubtitlesCandidate(osId, idx + 1, title, episode, loadId, forceRefresh);
-                    return;
-                }
-                List<SubtitleCue> pronounAdjusted = SmartLexicon.automateOpenSubtitlesPronouns(cues, "id", 2, 10.0);
-                List<SubtitleCue> cleanedCues = new ArrayList<>(pronounAdjusted.size());
-                for (SubtitleCue c : pronounAdjusted) {
-                    cleanedCues.add(new SubtitleCue(c.startMs, c.endMs, SmartLexicon.applyUniversalLexicon(c.text)));
-                }
-                synchronized (SubtitleManager.this) {
-                    if (loadId != currentLoadId.get()) return;
-                    setActiveCues(cleanedCues);
-                    activeLabel = "Bahasa Indonesia [OpenSubtitles]";
-                    activeLanguage = "id";
-                    activeEngine = "smart_merge";
-                    if (listener != null) listener.onSubtitleLoaded(activeLabel, activeCues.size());
-                }
-            }
-
-            @Override
-            public void onError(String err) {
-                tryOnlineIdOpenSubtitlesCandidate(osId, idx + 1, title, episode, loadId, forceRefresh);
-            }
-        });
-    }
-
-    private void resolveOnlineSourceThenGtx(String title, int episode, int loadId, boolean forceRefresh) {
-        if (loadId != currentLoadId.get()) return;
-        resolveExternalSourceCues(title, episode, movieContext, rawFallbackContext, (srcCues, sourceLabel, sourceUrl, resolvedLang) -> {
-            if (loadId != currentLoadId.get()) return;
-            if (srcCues == null || srcCues.isEmpty()) {
-                if (listener != null) listener.onSubtitleError("Tidak ada subtitle bawaan");
-                return;
-            }
-            if ("en".equalsIgnoreCase(resolvedLang)) {
-                synchronized (SubtitleManager.this) {
-                    sourceEnglishCues = srcCues;
-                }
-            }
-            runGtxFallback(srcCues, sourceUrl, resolvedLang, loadId, forceRefresh);
-        });
+        ExternalSubtitleSearchHelper.searchOnlineIdAndLoad(this, title, episode, loadId, forceRefresh);
     }
 
     private void loadExternalSoftSubWithAi(String title, int episode, boolean forceRefresh) {
@@ -861,105 +579,13 @@ public class SubtitleManager {
         final boolean hasByokKey = apiKey != null && !apiKey.trim().isEmpty();
         final String activeCustomPrompt = AiSubtitleService.getCustomPrompt(context);
         if (listener != null) listener.onSubtitleLoading("Mencari soft-sub online untuk AI...");
-        resolveExternalSourceCues(title, episode, movieContext, rawFallbackContext, (srcCues, sourceLabel, sourceUrl, resolvedLang) -> {
+        ExternalSubtitleSearchHelper.resolveExternalSourceCues(title, episode, movieContext, rawFallbackContext, (srcCues, sourceLabel, sourceUrl, resolvedLang) -> {
             if (loadId != currentLoadId.get()) return;
             if (srcCues == null || srcCues.isEmpty()) {
                 if (listener != null) listener.onSubtitleError("Tidak ada subtitle bawaan atau online untuk AI Fansub");
                 return;
             }
             startAiPipelineFromSourceCues(srcCues, sourceUrl, resolvedLang, hasByokKey, activeCustomPrompt, forceRefresh, loadId);
-        });
-    }
-
-    private interface ExternalSubCallback {
-        void onResult(List<SubtitleCue> cues, String label, String syntheticUrl, String lang);
-    }
-
-    private void resolveExternalSourceCues(String title, int episode, boolean isMovie, boolean includeJapanese, ExternalSubCallback cb) {
-        String safeKey = "ext_src://" + (isMovie ? "movie/" : "series/") + (title != null ? title.toLowerCase(java.util.Locale.US).trim() : "") + "/" + episode;
-        OpenSubtitlesClient.searchAsync(title, episode, isMovie, "en", new OpenSubtitlesClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<OpenSubtitlesClient.SubtitleSearchResult> osRes) {
-                if (osRes != null && !osRes.isEmpty()) {
-                    OpenSubtitlesClient.downloadAndParseAsync(osRes.get(0).downloadUrl, new OpenSubtitlesClient.DownloadCallback() {
-                        @Override
-                        public void onSuccess(List<SubtitleCue> cues) {
-                            cb.onResult(cues, "English [OpenSubtitles]", safeKey, "en");
-                        }
-
-                        @Override
-                        public void onError(String err) {
-                            tryAnimeToshoEnglish(title, episode, isMovie, includeJapanese, safeKey, cb);
-                        }
-                    });
-                } else {
-                    tryAnimeToshoEnglish(title, episode, isMovie, includeJapanese, safeKey, cb);
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                tryAnimeToshoEnglish(title, episode, isMovie, includeJapanese, safeKey, cb);
-            }
-        });
-    }
-
-    private void tryAnimeToshoEnglish(String title, int episode, boolean isMovie, boolean includeJapanese, String safeKey, ExternalSubCallback cb) {
-        AnimeToshoClient.searchAsync(title, episode, isMovie, true, new AnimeToshoClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<AnimeToshoClient.SubtitleSearchResult> atRes) {
-                if (atRes != null && !atRes.isEmpty()) {
-                    AnimeToshoClient.downloadAndParseAsync(atRes.get(0).downloadUrl, new AnimeToshoClient.DownloadCallback() {
-                        @Override
-                        public void onSuccess(List<SubtitleCue> cues) {
-                            cb.onResult(cues, "English [AnimeTosho]", safeKey, "en");
-                        }
-
-                        @Override
-                        public void onError(String err) {
-                            tryKitsunekkoFallback(title, episode, includeJapanese, safeKey, cb);
-                        }
-                    });
-                } else {
-                    tryKitsunekkoFallback(title, episode, includeJapanese, safeKey, cb);
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                tryKitsunekkoFallback(title, episode, includeJapanese, safeKey, cb);
-            }
-        });
-    }
-
-    private void tryKitsunekkoFallback(String title, int episode, boolean includeJapanese, String safeKey, ExternalSubCallback cb) {
-        KitsunekkoClient.searchAsync(title, episode, includeJapanese, new KitsunekkoClient.SearchCallback() {
-            @Override
-            public void onSuccess(List<KitsunekkoClient.SubtitleSearchResult> kRes) {
-                if (kRes != null && !kRes.isEmpty()) {
-                    KitsunekkoClient.SubtitleSearchResult pick = kRes.get(0);
-                    String lang = (pick.lang != null && !pick.lang.isEmpty()) ? pick.lang : "en";
-                    String lbl = ("ja".equals(lang) ? "Japanese" : "English") + " [Kitsunekko]";
-                    KitsunekkoClient.downloadAndParseAsync(pick.downloadUrl, episode, new KitsunekkoClient.DownloadCallback() {
-                        @Override
-                        public void onSuccess(List<SubtitleCue> cues) {
-                            cb.onResult(cues, lbl, safeKey + "_" + lang, lang);
-                        }
-
-                        @Override
-                        public void onError(String error) {
-                            cb.onResult(null, "", safeKey, "en");
-                        }
-                    });
-                } else {
-                    cb.onResult(null, "", safeKey, "en");
-                }
-            }
-
-            @Override
-            public void onError(String error) {
-                cb.onResult(null, "", safeKey, "en");
-            }
         });
     }
 

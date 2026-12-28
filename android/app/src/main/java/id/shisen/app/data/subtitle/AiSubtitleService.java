@@ -8,7 +8,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -670,101 +669,9 @@ Output:
                                                      String apiKey,
                                                      boolean forceRefresh,
                                                      java.util.function.BooleanSupplier isCancelled) {
-        LinkedHashSet<String> merged = new LinkedHashSet<>(SmartLexicon.CORE_PROTECTED_TERMS);
-        if (enCues == null || enCues.isEmpty()) {
-            return new ArrayList<>(merged);
-        }
-        if (isCancelled != null && isCancelled.getAsBoolean()) {
-            return new ArrayList<>(merged);
-        }
-
-        File glossaryCache = null;
-        if (context != null && sourceIdentifier != null) {
-            File cacheDir = new File(context.getCacheDir(), "sub_cache");
-            if (!cacheDir.exists()) cacheDir.mkdirs();
-            glossaryCache = new File(cacheDir, AiSubtitleCache.sha1(sourceIdentifier + "_glossary_v1") + ".json");
-            if (!forceRefresh && glossaryCache.exists() && glossaryCache.length() > 0) {
-                try {
-                    JSONArray arr = new JSONArray(AiSubtitleCache.readFile(glossaryCache));
-                    for (int i = 0; i < arr.length(); i++) {
-                        String term = arr.optString(i, "").trim();
-                        if (term.length() >= 2) merged.add(term);
-                    }
-                    return new ArrayList<>(merged);
-                } catch (Exception ignored) {}
-            }
-        }
-
-        List<String> candidates = SmartLexicon.extractCandidateTerms(enCues, 80);
-        if (candidates.isEmpty()) {
-            return new ArrayList<>(merged);
-        }
-
-        String activeKey = (apiKey != null && !apiKey.trim().isEmpty())
-                ? apiKey.trim()
-                : (context != null ? getKey(context) : "");
-        if (activeKey.isEmpty()) {
-            return new ArrayList<>(merged);
-        }
-
-        Provider provider = Provider.detect(activeKey);
-        String effectiveModel = (model != null && !model.trim().isEmpty())
-                ? getEffectiveModel(provider, model.trim())
-                : (context != null ? getEffectiveModel(context, provider) : getDefaultModel(provider));
-        boolean reasoning = isReasoningModel(effectiveModel);
-        boolean disableThinking = (provider == Provider.GEMINI && !reasoning && !isGemmaModel(effectiveModel));
-
-        try {
-            OkHttpClient quickClient = httpClient.newBuilder()
-                    .connectTimeout(6, TimeUnit.SECONDS)
-                    .readTimeout(10, TimeUnit.SECONDS)
-                    .build();
-            String endpointUrl = getEndpointUrl(provider, activeKey);
-
-            String sysPrompt = "Kamu ekstraktor glosarium subtitle anime.\n"
-                    + "Dari daftar kandidat istilah di bawah, pilih HANYA istilah yang TIDAK BOLEH diterjemahkan harfiah oleh mesin penerjemah "
-                    + "(nama skill/jurus, status efek game seperti Stun/Buff/Debuff/Cooldown, class/job RPG, judul game/dunia, nama organisasi/guild, dan nama karakter/honorifik).\n"
-                    + "Output HANYA satu istilah per baris tanpa nomor, tanpa bullet, tanpa penjelasan.\n"
-                    + "Jika tidak ada yang perlu dijaga, balas: NONE";
-
-            StringBuilder userBody = new StringBuilder();
-            if (animeTitle != null && !animeTitle.trim().isEmpty()) {
-                userBody.append("Anime: ").append(animeTitle.trim()).append("\n");
-            }
-            userBody.append("Kandidat istilah:\n");
-            for (String c : candidates) {
-                userBody.append("- ").append(c).append("\n");
-            }
-
-            String resp = executeChatCompletion(
-                    quickClient, endpointUrl, provider, activeKey, effectiveModel,
-                    sysPrompt, userBody.toString().trim(), 0.1, 512, reasoning, disableThinking);
-            if (resp != null && !resp.trim().isEmpty() && !"NONE".equalsIgnoreCase(resp.trim())) {
-                String cleaned = AiTlcRefiner.THINK_TAG_PATTERN.matcher(resp).replaceAll("");
-                cleaned = AiTlcRefiner.CODE_BLOCK_PATTERN.matcher(cleaned).replaceAll("");
-                List<String> extracted = new ArrayList<>();
-                for (String rawLine : cleaned.split("\n")) {
-                    String line = rawLine.trim()
-                            .replaceAll("^[-*•\\d.)|\\s]+", "")
-                            .replaceAll("^[`\"']+|[`\"']+$", "")
-                            .trim();
-                    if (line.length() < 2 || line.length() > 40) continue;
-                    String low = line.toLowerCase();
-                    if (low.equals("none") || low.equals("ok") || low.contains(":")) continue;
-                    if (!line.matches(".*[A-Za-z].*")) continue;
-                    merged.add(line);
-                    extracted.add(line);
-                }
-                if (glossaryCache != null && !extracted.isEmpty()) {
-                    try {
-                        AiSubtitleCache.writeFile(glossaryCache, new JSONArray(extracted).toString());
-                    } catch (Exception ignored) {}
-                }
-            }
-        } catch (Exception ignored) {
-            // Gagal Stage 0 tidak boleh memblokir GTX+; tetap aman dengan CORE_PROTECTED_TERMS
-        }
-        return new ArrayList<>(merged);
+        return AiGlossaryExtractor.extractProtectedGlossarySync(
+                this, httpClient, context, sourceIdentifier, animeTitle,
+                enCues, model, apiKey, forceRefresh, isCancelled);
     }
 
     static boolean isReasoningModel(String model) {
