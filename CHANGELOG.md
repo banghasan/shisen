@@ -2,6 +2,14 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.2] - 2026-12-28
+
+### Ditingkatkan
+- **Pipeline Terjemahan Smart Lexicon 3-Tahap (`SmartLexicon.java`, `GtxTranslator.java`, `SubtitleManager.java`):**
+  - **Tahap 1 (Pre-Sanitasi & Normalisasi Ketat):** Menambahkan `prepareCuesForTranslation()` untuk membersihkan iklan/watermark, tag ASS/HTML, tanda kutip/spasi, dan kalimat `ALL-CAPS` sebelum dikirim ke Google Translate.
+  - **Tahap 2 (Translate + Glossary Masking):** Mengekstrak `episodeGlossary` pada `runGtxFallback()` agar istilah anime terproteksi saat batch GTX dan menyimpan cache ke `_gtx_id_v6`.
+  - **Tahap 3 (TLC Targeted Retry & Refinement):** Menambahkan `findTlcRetryIndices()` dan `refineTranslationTlc()` untuk me-retry cue yang masih bocor English/placeholder rusak serta menyelaraskan dialog Indonesia.
+
 ## [1.6.1] - 2026-12-28
 
 ### Diperbaiki

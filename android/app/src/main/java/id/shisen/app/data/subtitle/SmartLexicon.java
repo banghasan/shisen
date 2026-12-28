@@ -1639,6 +1639,117 @@ public class SmartLexicon {
         return count;
     }
 
+    private static final Pattern ASS_TAG_RE = Pattern.compile("\\{\\\\[^}]*\\}");
+    private static final Pattern HTML_TAG_RE = Pattern.compile("<[^>]+>");
+    private static final Pattern LEAKED_MASK_RE = Pattern.compile("(?:__TERM_\\d+__|\\[\\[TERM_\\d+\\]\\])");
+    private static final Pattern SPACE_BEFORE_PUNCT_RE = Pattern.compile("\\s+([,.;!?])");
+
+    /**
+     * Tahap 1 (Pre-Sanitasi & Normalisasi Ketat): membersihkan ads/watermark, tag ASS/HTML,
+     * tanda kutip/spasi, dan kalimat ALL-CAPS agar terjemahan GTX lebih akurat.
+     */
+    public static List<SubtitleCue> prepareCuesForTranslation(List<SubtitleCue> cues) {
+        List<SubtitleCue> adClean = sanitizeAdsAndWatermarks(cues);
+        List<SubtitleCue> out = new ArrayList<>(adClean.size());
+        for (SubtitleCue c : adClean) {
+            String t = c.text != null ? c.text : "";
+            t = ASS_TAG_RE.matcher(t).replaceAll("");
+            t = HTML_TAG_RE.matcher(t).replaceAll("");
+            t = t.replace('\u201C', '"').replace('\u201D', '"')
+                    .replace('\u2018', '\'').replace('\u2019', '\'');
+            t = t.replaceAll("[ \\t\\x0B\\f\\r]+", " ").replaceAll(" *\\n *", "\n").trim();
+            if (isAllCapsShouting(t)) {
+                t = toSentenceCase(t);
+            }
+            if (!t.isEmpty()) {
+                out.add(new SubtitleCue(c.startMs, c.endMs, t));
+            }
+        }
+        return out;
+    }
+
+    /** Mendeteksi indeks cue yang masih bocor English, placeholder rusak, atau skrip nyasar untuk TLC retry. */
+    public static List<Integer> findTlcRetryIndices(List<SubtitleCue> sourceCues, List<SubtitleCue> draftCues) {
+        List<Integer> indices = new ArrayList<>();
+        if (sourceCues == null || draftCues == null) return indices;
+        int n = Math.min(sourceCues.size(), draftCues.size());
+        for (int i = 0; i < n; i++) {
+            String src = sourceCues.get(i) != null ? sourceCues.get(i).text : "";
+            String draft = draftCues.get(i) != null ? draftCues.get(i).text : "";
+            if (LEAKED_MASK_RE.matcher(draft).find()
+                    || isLikelyUntranslatedEnglish(src, draft)) {
+                indices.add(i);
+            }
+        }
+        return indices;
+    }
+
+    /**
+     * Tahap 3 (TLC Refinement): menjalankan sanitasi kontekstual gtx+ dan pemolesan dialog Indonesia.
+     */
+    public static List<SubtitleCue> refineTranslationTlc(List<SubtitleCue> sourceCues, List<SubtitleCue> draftCues) {
+        List<SubtitleCue> ctxClean = sanitizeCuesWithContext(draftCues, "gtx+", 3, 15.0);
+        List<SubtitleCue> out = new ArrayList<>(ctxClean.size());
+        for (int i = 0; i < ctxClean.size(); i++) {
+            SubtitleCue c = ctxClean.get(i);
+            String t = c.text != null ? c.text : "";
+            t = LEAKED_MASK_RE.matcher(t).replaceAll("").trim();
+            t = SPACE_BEFORE_PUNCT_RE.matcher(t).replaceAll("$1");
+            t = t.replaceAll("[ \\t]{2,}", " ").trim();
+            if (sourceCues != null && i < sourceCues.size() && sourceCues.get(i) != null) {
+                t = matchLeadingCapitalization(sourceCues.get(i).text, t);
+            }
+            out.add(new SubtitleCue(c.startMs, c.endMs, t));
+        }
+        return out;
+    }
+
+    private static boolean isAllCapsShouting(String text) {
+        int letters = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (Character.isLetter(ch)) {
+                if (!Character.isUpperCase(ch)) return false;
+                letters++;
+            }
+        }
+        return letters >= 4;
+    }
+
+    private static String toSentenceCase(String text) {
+        String lower = text.toLowerCase(Locale.US);
+        StringBuilder sb = new StringBuilder(lower.length());
+        boolean capNext = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char ch = lower.charAt(i);
+            if (capNext && Character.isLetter(ch)) {
+                sb.append(Character.toUpperCase(ch));
+                capNext = false;
+            } else {
+                sb.append(ch);
+                if (ch == '.' || ch == '!' || ch == '?' || ch == '\n') capNext = true;
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String matchLeadingCapitalization(String src, String dst) {
+        if (src == null || src.isEmpty() || dst == null || dst.isEmpty()) return dst != null ? dst : "";
+        char firstSrc = 0;
+        for (int i = 0; i < src.length(); i++) {
+            if (Character.isLetter(src.charAt(i))) { firstSrc = src.charAt(i); break; }
+        }
+        if (firstSrc == 0 || !Character.isUpperCase(firstSrc)) return dst;
+        char[] chars = dst.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            if (Character.isLetter(chars[i])) {
+                chars[i] = Character.toUpperCase(chars[i]);
+                break;
+            }
+        }
+        return new String(chars);
+    }
+
     /** Deteksi cue yang masih belum diterjemahkan atau masih didominasi bahasa Inggris (abaikan istilah RPG/nama). */
     public static boolean isLikelyUntranslatedEnglish(String srcEn, String candidate) {
         String cand = candidate != null ? candidate.trim() : "";

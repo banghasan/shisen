@@ -363,12 +363,19 @@ public class SubtitleManager {
             if (listener != null) listener.onSubtitleError("Subtitle Indonesia belum tersedia");
             return;
         }
-        GtxTranslator.translateAsync(context, sourceUrl, enCues, null, sourceLang, forceRefresh, new GtxTranslator.TranslateCallback() {
+        final List<String> episodeGlossary = "en".equalsIgnoreCase(sourceLang)
+                ? SmartLexicon.extractCandidateTerms(enCues, 40)
+                : null;
+        GtxTranslator.translateAsync(context, sourceUrl, enCues, episodeGlossary, sourceLang, forceRefresh, new GtxTranslator.TranslateCallback() {
             @Override
             public void onProgress(int progress, int total) {
                 if (loadId != currentLoadId.get()) return;
                 int pct = total > 0 ? (progress * 100 / total) : 0;
-                if (listener != null) listener.onSubtitleLoading("Menerjemahkan (" + pct + "%)...");
+                if (listener != null) {
+                    listener.onSubtitleLoading(pct >= 100
+                            ? "Menyempurnakan TLC..."
+                            : "Menerjemahkan (" + pct + "%)...");
+                }
             }
 
             @Override

@@ -54,9 +54,14 @@ public class GtxTranslator {
             "https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=en&tl=id&dt=t"
     };
     private static volatile String[] customEndpointsForTesting;
+    private static volatile OkHttpClient customClientForTesting;
 
     static void setCustomEndpointsForTesting(String[] endpoints) {
         customEndpointsForTesting = endpoints;
+    }
+
+    static void setCustomClientForTesting(OkHttpClient client) {
+        customClientForTesting = client;
     }
 
     private static String[] activeEndpoints() {
@@ -96,6 +101,9 @@ public class GtxTranslator {
                 ? "en" : sourceLang.trim().toLowerCase(java.util.Locale.US);
         final boolean isEnglishSource = "en".equals(resolvedSourceLang);
 
+        final List<SubtitleCue> preparedRaw = SmartLexicon.prepareCuesForTranslation(cues);
+        final List<SubtitleCue> workCues = preparedRaw.isEmpty() ? cues : preparedRaw;
+
         final Map<String, String> canonicalLookup = new HashMap<>();
         final Pattern maskPattern = isEnglishSource
                 ? SmartLexicon.compileSafeGtxMaskPattern(protectedTerms, canonicalLookup)
@@ -104,10 +112,10 @@ public class GtxTranslator {
 
         new Thread(() -> {
             try {
-                // 1. Cek Cache Lokal di Disk (v5 dengan deteksi kebocoran English & masking aman)
+                // 1. Cek Cache Lokal di Disk (v6: 3-tahap pre-sanitasi -> translate -> TLC)
                 File cacheFile = null;
                 if (context != null) {
-                    String suffix = isEnglishSource ? "_gtx_id_v5" : ("_gtx_id_" + resolvedSourceLang + "_v5");
+                    String suffix = isEnglishSource ? "_gtx_id_v6" : ("_gtx_id_" + resolvedSourceLang + "_v6");
                     String cacheKey = sha1(sourceIdentifier + "|" + glossarySignature + suffix);
                     File cacheDir = new File(context.getCacheDir(), "sub_cache");
                     if (!cacheDir.exists()) cacheDir.mkdirs();
@@ -119,8 +127,8 @@ public class GtxTranslator {
                         String jsonStr = readFile(cacheFile);
                         List<SubtitleCue> cachedCues = deserializeCues(jsonStr);
                         if (!cachedCues.isEmpty() && !AiSubtitleService.containsDominantArabicScript(cachedCues)) {
-                            int untranslated = countUntranslatedCues(cues, cachedCues, isEnglishSource);
-                            boolean isCorruptEnglishCache = !cues.isEmpty() && (untranslated * 100 / cues.size() > 20);
+                            int untranslated = countUntranslatedCues(workCues, cachedCues, isEnglishSource);
+                            boolean isCorruptEnglishCache = !workCues.isEmpty() && (untranslated * 100 / workCues.size() > 20);
                             if (isCorruptEnglishCache) {
                                 cacheFile.delete();
                             } else {
@@ -133,11 +141,14 @@ public class GtxTranslator {
                     } catch (Exception ignored) {}
                 }
 
-                OkHttpClient client = HttpClientProvider.getClient().newBuilder()
+                OkHttpClient baseClient = customClientForTesting != null
+                        ? customClientForTesting
+                        : HttpClientProvider.getClient();
+                OkHttpClient client = baseClient.newBuilder()
                         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                         .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                         .build();
-                final int totalCues = cues.size();
+                final int totalCues = workCues.size();
                 List<int[]> batchRanges = new ArrayList<>();
                 for (int startIdx = 0; startIdx < totalCues; startIdx += BATCH_SIZE) {
                     batchRanges.add(new int[]{startIdx, Math.min(startIdx + BATCH_SIZE, totalCues)});
@@ -158,7 +169,7 @@ public class GtxTranslator {
                         final int sIdx = batchRanges.get(bi)[0];
                         final int eIdx = batchRanges.get(bi)[1];
                         tasks.add(() -> {
-                            List<SubtitleCue> batch = cues.subList(sIdx, eIdx);
+                            List<SubtitleCue> batch = workCues.subList(sIdx, eIdx);
                             List<String> translatedBatchTexts = translateBatch(client, batch, maskPattern, canonicalLookup, resolvedSourceLang);
                             List<SubtitleCue> outBatch = new ArrayList<>(batch.size());
                             int batchTranslatedCount = 0;
@@ -209,14 +220,39 @@ public class GtxTranslator {
                     }
                 }
 
-                // Terapkan Sliding Window Scene Context Sanitizer (Kamus Leksikon Universal, Overgeared Satisfy, & Scene Context)
-                List<SubtitleCue> sanitizedCues = SmartLexicon.sanitizeCuesWithContext(translated, "gtx+", 3, 15.0);
+                // Tahap 3: TLC Targeted Retry untuk cue yang masih bocor English / placeholder rusak
+                List<Integer> retryIndices = isEnglishSource
+                        ? SmartLexicon.findTlcRetryIndices(workCues, translated)
+                        : new ArrayList<>();
+                if (!retryIndices.isEmpty() && retryIndices.size() <= Math.max(5, workCues.size() / 4)) {
+                    Map<String, String> emptyCanon = new HashMap<>();
+                    for (int rStart = 0; rStart < retryIndices.size(); rStart += RETRY_CHUNK_SIZE) {
+                        int rEnd = Math.min(rStart + RETRY_CHUNK_SIZE, retryIndices.size());
+                        List<SubtitleCue> retryBatch = new ArrayList<>(rEnd - rStart);
+                        for (int ri = rStart; ri < rEnd; ri++) {
+                            retryBatch.add(workCues.get(retryIndices.get(ri)));
+                        }
+                        List<String> retried = translateBatch(client, retryBatch, null, emptyCanon, resolvedSourceLang);
+                        for (int ri = 0; ri < retried.size() && (rStart + ri) < retryIndices.size(); ri++) {
+                            String fixed = retried.get(ri);
+                            int origIdx = retryIndices.get(rStart + ri);
+                            if (fixed != null && !fixed.trim().isEmpty()
+                                    && !SmartLexicon.isLikelyUntranslatedEnglish(workCues.get(origIdx).text, fixed)) {
+                                SubtitleCue origCue = translated.get(origIdx);
+                                translated.set(origIdx, new SubtitleCue(origCue.startMs, origCue.endMs, fixed));
+                            }
+                        }
+                    }
+                }
+
+                // Terapkan TLC Refinement akhir (konteks formal/kasual/rage + pemolesan tanda baca & kapitalisasi)
+                List<SubtitleCue> sanitizedCues = SmartLexicon.refineTranslationTlc(workCues, translated);
 
                 // 2. Simpan Hasil ke Disk Cache — HANYA jika mayoritas cue benar-benar terjemahan Indonesia (bebas half-English)
-                int untranslatedCount = countUntranslatedCues(cues, sanitizedCues, isEnglishSource);
-                int untranslatedPct = cues.isEmpty() ? 0 : (untranslatedCount * 100 / cues.size());
-                boolean translationSuccessful = cues.isEmpty() || untranslatedPct <= 50;
-                boolean cacheWorthy = cues.isEmpty() || untranslatedPct <= 20;
+                int untranslatedCount = countUntranslatedCues(workCues, sanitizedCues, isEnglishSource);
+                int untranslatedPct = workCues.isEmpty() ? 0 : (untranslatedCount * 100 / workCues.size());
+                boolean translationSuccessful = workCues.isEmpty() || untranslatedPct <= 50;
+                boolean cacheWorthy = workCues.isEmpty() || untranslatedPct <= 20;
 
                 if (cacheFile != null && cacheWorthy && !AiSubtitleService.containsDominantArabicScript(sanitizedCues)) {
                     try {
