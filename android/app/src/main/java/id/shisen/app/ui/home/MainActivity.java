@@ -459,6 +459,12 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     /* package */ void applyCurrentTheme() {
         lastAppliedThemeVersion = AnimeThemeManager.getThemeVersion();
         int accent = AnimeThemeManager.getPrimaryAccentColor(this);
@@ -758,7 +764,7 @@ public class MainActivity extends AppCompatActivity {
     /* package */ void applyUiLayoutMode() {
         if (id.shisen.app.ui.player.PlayerKeys.isTv()) return;
         syncAdapterLayoutMode(true);
-        if ((currentTab == MainTab.AIRING || currentTab == MainTab.KATALOG)
+        if (!isTokusatsuMode && (currentTab == MainTab.AIRING || currentTab == MainTab.KATALOG)
                 && gridAdapter != null && gridAdapter.getItemCount() > 0) {
             List<Anime> snapshot = gridAdapter.getItemsSnapshot();
             if (shouldShowHero() && !snapshot.isEmpty()) {
@@ -773,7 +779,9 @@ public class MainActivity extends AppCompatActivity {
         if (deviceNav != null) {
             deviceNav.updateNavigationChrome();
         }
-        if (lastPaginationVisible && currentTab != MainTab.PENGATURAN && currentTab != MainTab.JADWAL) {
+        boolean isSettings = isTokusatsuMode ? (currentTokuTab == TokuTab.PENGATURAN) : (currentTab == MainTab.PENGATURAN);
+        boolean isJadwal = !isTokusatsuMode && currentTab == MainTab.JADWAL;
+        if (lastPaginationVisible && !isSettings && !isJadwal) {
             updatePaginationUI(lastPaginationCount, lastPaginationPageSize, lastPaginationHasNext);
         } else {
             hideAllPaginationChrome();
@@ -1117,10 +1125,12 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        updateModeUI();
         updateTabsUI();
         updateSubFilterUI();
 
-        if (currentTab == MainTab.PENGATURAN) {
+        boolean isSettings = isTokusatsuMode ? (currentTokuTab == TokuTab.PENGATURAN) : (currentTab == MainTab.PENGATURAN);
+        if (isSettings) {
             if (swipeRefresh != null) swipeRefresh.setVisibility(View.GONE);
             hideAllPaginationChrome();
             if (scrollSubFilters != null) scrollSubFilters.setVisibility(View.GONE);
@@ -1243,6 +1253,9 @@ public class MainActivity extends AppCompatActivity {
                     searchDebounceRunnable = () -> performSearch(q);
                     mainHandler.postDelayed(searchDebounceRunnable, 500);
                 } else if (before > 0 && q.isEmpty()) {
+                    currentPage = 1;
+                    updateTabsUI();
+                    updateSubFilterUI();
                     loadCurrentFeed();
                 }
             }
@@ -1339,6 +1352,7 @@ public class MainActivity extends AppCompatActivity {
                             new Thread(() -> {
                                 MenatapDatabase.getInstance(this).clearAllHistory();
                                 mainHandler.post(() -> {
+                                    if (isFinishing() || isDestroyed()) return;
                                     Toast.makeText(this, R.string.toast_history_cleared, Toast.LENGTH_SHORT).show();
                                     loadCurrentFeed();
                                 });
@@ -1406,7 +1420,15 @@ public class MainActivity extends AppCompatActivity {
                 if (deviceNav != null && deviceNav.handleBackPressed()) {
                     return;
                 }
-                if (currentTab != MainTab.MUSIM) {
+                if (isTokusatsuMode) {
+                    if (currentTokuTab != TokuTab.KATALOG) {
+                        selectTokuTab(TokuTab.KATALOG);
+                        if (menuItemKatalog != null && id.shisen.app.ui.player.PlayerKeys.isTv()) {
+                            menuItemKatalog.requestFocus();
+                        }
+                        return;
+                    }
+                } else if (currentTab != MainTab.MUSIM) {
                     selectTab(MainTab.MUSIM);
                     if (menuItemMusim != null && id.shisen.app.ui.player.PlayerKeys.isTv()) {
                         menuItemMusim.requestFocus();
@@ -1688,6 +1710,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (reloadIfCleared && !prevQuery.isEmpty()) {
+            currentPage = 1;
+            updateTabsUI();
+            updateSubFilterUI();
             loadCurrentFeed();
         }
     }
@@ -2911,7 +2936,7 @@ public class MainActivity extends AppCompatActivity {
                 public void onSuccess(List<Anime> items) {
                     boolean hasNext = items != null && items.size() >= 150;
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || currentTokuTab != TokuTab.KATALOG) return;
+                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || currentTokuTab != TokuTab.KATALOG || isFinishing() || isDestroyed()) return;
                         setLoading(false);
                         if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                         renderFeedList(items != null ? items : new ArrayList<>(), hasNext, 150);
@@ -2921,7 +2946,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onError(Throwable t) {
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || currentTokuTab != TokuTab.KATALOG) return;
+                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || currentTokuTab != TokuTab.KATALOG || isFinishing() || isDestroyed()) return;
                         setLoading(false);
                         if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                         Toast.makeText(MainActivity.this, R.string.error_load_tokusatsu, Toast.LENGTH_SHORT).show();
@@ -2967,13 +2992,14 @@ public class MainActivity extends AppCompatActivity {
                 hideAllPaginationChrome();
                 AniListClient.getSchedule(selectedDayOfWeek, createCallback(getString(R.string.error_load_schedule), 100, cacheKey, hasStaleData, reqSeq));
                 break;
-            case RIWAYAT:
+            case RIWAYAT: {
+                final int targetPage = currentPage;
                 new Thread(() -> {
                     List<Anime> history = MenatapDatabase.getInstance(this).getHistoryList();
                     FeedCache.getInstance(this).hydrateAnimeList(history);
                     int total = history.size();
                     int pageSize = 40;
-                    int fromIndex = (currentPage - 1) * pageSize;
+                    int fromIndex = (targetPage - 1) * pageSize;
                     List<Anime> pagedList = new ArrayList<>();
                     if (fromIndex < total) {
                         int toIndex = Math.min(fromIndex + pageSize, total);
@@ -2981,7 +3007,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     final List<Anime> finalPagedList = pagedList;
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || currentTab != MainTab.RIWAYAT) return;
+                        if (reqSeq != feedLoadSeq || currentTab != MainTab.RIWAYAT || isFinishing() || isDestroyed()) return;
                         layoutContextualBar.setVisibility(View.VISIBLE);
                         tvContextualTitle.setText(getString(R.string.label_history_title, total));
                         btnClearHistoryAll.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
@@ -2991,13 +3017,15 @@ public class MainActivity extends AppCompatActivity {
                     displayResults(reqSeq, finalPagedList, getString(R.string.label_empty_history_title), getString(R.string.label_empty_history_desc), pageSize, hasNextPage, false);
                 }).start();
                 break;
-            case FAVORIT:
+            }
+            case FAVORIT: {
+                final int targetPage = currentPage;
                 new Thread(() -> {
                     List<Anime> bookmarks = MenatapDatabase.getInstance(this).getBookmarkList();
                     FeedCache.getInstance(this).hydrateAnimeList(bookmarks);
                     int total = bookmarks.size();
                     int pageSize = 40;
-                    int fromIndex = (currentPage - 1) * pageSize;
+                    int fromIndex = (targetPage - 1) * pageSize;
                     List<Anime> pagedList = new ArrayList<>();
                     if (fromIndex < total) {
                         int toIndex = Math.min(fromIndex + pageSize, total);
@@ -3005,7 +3033,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     final List<Anime> finalPagedList = pagedList;
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || currentTab != MainTab.FAVORIT) return;
+                        if (reqSeq != feedLoadSeq || currentTab != MainTab.FAVORIT || isFinishing() || isDestroyed()) return;
                         layoutContextualBar.setVisibility(View.VISIBLE);
                         tvContextualTitle.setText(getString(R.string.label_favorites_title, total));
                         btnClearHistoryAll.setVisibility(View.GONE);
@@ -3015,6 +3043,7 @@ public class MainActivity extends AppCompatActivity {
                     displayResults(reqSeq, finalPagedList, getString(R.string.label_empty_favorites_title), getString(R.string.label_empty_favorites_desc), pageSize, hasNextPage, false);
                 }).start();
                 break;
+            }
             case KATALOG:
                 layoutContextualBar.setVisibility(View.VISIBLE);
                 tvContextualTitle.setText(getCatalogFilterSummary());
@@ -3143,7 +3172,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onSuccess(List<Anime> items) {
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || !isTokusatsuMode) return;
+                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || isFinishing() || isDestroyed()) return;
                         setLoading(false);
                         if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                         renderFeedList(items != null ? items : new ArrayList<>(), false, 150);
@@ -3153,7 +3182,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onError(Throwable t) {
                     mainHandler.post(() -> {
-                        if (reqSeq != feedLoadSeq || !isTokusatsuMode) return;
+                        if (reqSeq != feedLoadSeq || !isTokusatsuMode || isFinishing() || isDestroyed()) return;
                         setLoading(false);
                         if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                         Toast.makeText(MainActivity.this, R.string.error_search_failed, Toast.LENGTH_SHORT).show();
@@ -3221,27 +3250,25 @@ public class MainActivity extends AppCompatActivity {
 
         Runnable publishSnapshot = () -> {
             if (reqSeq != feedLoadSeq) return;
-            List<Anime> al;
-            List<Anime> mi;
-            List<Anime> hi;
+            List<Anime> merged;
             boolean next;
             boolean allDone;
             boolean priorRender;
             Throwable err;
             synchronized (lock) {
-                al = anilistRaw[0];
-                mi = miruroRaw[0];
-                hi = hiRaw[0];
                 next = hasNext[0];
                 allDone = (pending[0] == 0);
                 priorRender = hasFirstRender[0];
                 err = anilistErr[0];
+                merged = mergeAnimeLists(anilistRaw[0], miruroRaw[0], hiRaw[0]);
+                rankSearchResults(merged, query);
+                if (!(allDone && merged.isEmpty() && err != null) && (allDone || !merged.isEmpty())) {
+                    hasFirstRender[0] = true;
+                }
             }
-            List<Anime> merged = mergeAnimeLists(al, mi, hi);
-            rankSearchResults(merged, query);
             if (allDone && merged.isEmpty() && err != null) {
                 mainHandler.post(() -> {
-                    if (reqSeq != feedLoadSeq) return;
+                    if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                     setLoading(false);
                     if (!hasStaleData && !priorRender) {
                         Toast.makeText(MainActivity.this, getString(R.string.error_search_failed) + ": " + err.getMessage(), Toast.LENGTH_SHORT).show();
@@ -3251,9 +3278,6 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             if (!allDone && merged.isEmpty()) return;
-            synchronized (lock) {
-                hasFirstRender[0] = true;
-            }
             if (allDone && cacheKey != null && !merged.isEmpty()) {
                 FeedCache.getInstance(MainActivity.this).put(cacheKey, merged, next, merged.size());
             }
@@ -3359,7 +3383,7 @@ public class MainActivity extends AppCompatActivity {
             List<Anime> merged = mergeAnimeLists(primaryRaw[0], extraRaw[0]);
             if (merged.isEmpty() && primaryErr[0] != null) {
                 mainHandler.post(() -> {
-                    if (reqSeq != feedLoadSeq) return;
+                    if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                     setLoading(false);
                     if (!hasStaleData) {
                         String msg = isSeasonFormat
@@ -3547,7 +3571,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onError(Throwable t) {
                 mainHandler.post(() -> {
-                    if (reqSeq != feedLoadSeq) return;
+                    if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                     setLoading(false);
                     if (!hasStaleData) {
                         String msg = isSeasonFormat
@@ -3575,7 +3599,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onError(Throwable t) {
                 mainHandler.post(() -> {
-                    if (reqSeq != feedLoadSeq) return;
+                    if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                     setLoading(false);
                     if (!hasStaleData) {
                         Toast.makeText(MainActivity.this, errorPrefix + ": " + t.getMessage(), Toast.LENGTH_SHORT).show();
@@ -3587,12 +3611,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadHistoryFeed(int reqSeq) {
+        final int targetPage = currentPage;
         new Thread(() -> {
             List<Anime> history = MenatapDatabase.getInstance(this).getHistoryList();
             FeedCache.getInstance(this).hydrateAnimeList(history);
             int total = history.size();
             int pageSize = 40;
-            int fromIndex = (currentPage - 1) * pageSize;
+            int fromIndex = (targetPage - 1) * pageSize;
             List<Anime> pagedList = new ArrayList<>();
             if (fromIndex < total) {
                 int toIndex = Math.min(fromIndex + pageSize, total);
@@ -3600,7 +3625,7 @@ public class MainActivity extends AppCompatActivity {
             }
             final List<Anime> finalPagedList = pagedList;
             mainHandler.post(() -> {
-                if (reqSeq != feedLoadSeq) return;
+                if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                 if (isTokusatsuMode ? (currentTokuTab != TokuTab.RIWAYAT) : (currentTab != MainTab.RIWAYAT)) return;
                 layoutContextualBar.setVisibility(View.VISIBLE);
                 tvContextualTitle.setText(getString(R.string.label_history_title, total));
@@ -3613,12 +3638,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadFavoritesFeed(int reqSeq) {
+        final int targetPage = currentPage;
         new Thread(() -> {
             List<Anime> bookmarks = MenatapDatabase.getInstance(this).getBookmarkList();
             FeedCache.getInstance(this).hydrateAnimeList(bookmarks);
             int total = bookmarks.size();
             int pageSize = 40;
-            int fromIndex = (currentPage - 1) * pageSize;
+            int fromIndex = (targetPage - 1) * pageSize;
             List<Anime> pagedList = new ArrayList<>();
             if (fromIndex < total) {
                 int toIndex = Math.min(fromIndex + pageSize, total);
@@ -3626,7 +3652,7 @@ public class MainActivity extends AppCompatActivity {
             }
             final List<Anime> finalPagedList = pagedList;
             mainHandler.post(() -> {
-                if (reqSeq != feedLoadSeq) return;
+                if (reqSeq != feedLoadSeq || isFinishing() || isDestroyed()) return;
                 if (isTokusatsuMode ? (currentTokuTab != TokuTab.FAVORIT) : (currentTab != MainTab.FAVORIT)) return;
                 layoutContextualBar.setVisibility(View.VISIBLE);
                 tvContextualTitle.setText(getString(R.string.label_favorites_title, total));
@@ -3690,6 +3716,7 @@ public class MainActivity extends AppCompatActivity {
         if (expectedSeq != feedLoadSeq) return;
         final List<Anime> list = AppSettings.filterSafe(this, rawList);
         mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
             boolean isSettings = isTokusatsuMode ? (currentTokuTab == TokuTab.PENGATURAN) : (currentTab == MainTab.PENGATURAN);
             if (expectedSeq != feedLoadSeq || isSettings) return;
             displayResultsPreFiltered(list, emptyTitle, emptyDesc, pageSize, hasNextPage, hasStaleData);
@@ -3726,8 +3753,12 @@ public class MainActivity extends AppCompatActivity {
                 rvGrid.scrollToPosition(0);
             }
             applyPendingTvFocus(true);
-            if (currentTab != MainTab.JADWAL
-                    && !((currentTab == MainTab.RIWAYAT || currentTab == MainTab.FAVORIT) && currentPage == 1 && !hasNextPage)) {
+            boolean isJadwal = !isTokusatsuMode && currentTab == MainTab.JADWAL;
+            boolean isSinglePagePersonal = (isTokusatsuMode
+                    ? (currentTokuTab == TokuTab.RIWAYAT || currentTokuTab == TokuTab.FAVORIT)
+                    : (currentTab == MainTab.RIWAYAT || currentTab == MainTab.FAVORIT))
+                    && currentPage == 1 && !hasNextPage;
+            if (!isJadwal && !isSinglePagePersonal) {
                 updatePaginationUI(list.size(), pageSize, hasNextPage);
             } else {
                 lastPaginationVisible = false;

@@ -2007,7 +2007,12 @@ public class AnimeThemeManager {
 
     public static float getThemeCornerRadiusDpForTheme(String theme, float roundedDefaultDp) {
         String n = normalizeThemeKey(theme);
-        if (THEME_NEON_BLUE.equals(n) || THEME_AINCRAD.equals(n) || THEME_CATPPUCCIN.equals(n)) {
+        if (THEME_CATPPUCCIN.equals(n)) {
+            return 0f;
+        }
+        // Di TV tombol memakai gaya kapsul/frosted, jadi radius 0dp hanya untuk mobile SAO
+        if (!id.shisen.app.ui.player.PlayerKeys.isTv()
+                && (THEME_NEON_BLUE.equals(n) || THEME_AINCRAD.equals(n))) {
             return 0f;
         }
         if (THEME_MANGA_INK.equals(n)) return 2f;
@@ -2782,7 +2787,7 @@ public class AnimeThemeManager {
     }
 
     public static void showThemeSelectorDialog(Activity activity, Runnable onThemeChanged) {
-        if (activity == null || activity.isFinishing()) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
 
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -3289,9 +3294,8 @@ public class AnimeThemeManager {
             }
             if (tv instanceof CompoundButton) {
                 ((CompoundButton) tv).setButtonTintList(ColorStateList.valueOf(accent));
-            } else if (tv.getBackground() instanceof GradientDrawable || tv.getBackground() instanceof StateListDrawable) {
-                applyBackgroundPreservingPadding(tv, createModalItemSurfaceDrawable(context, tv.isSelected(), layoutMode));
             }
+            // Pertahankan background drawable khusus untuk TextView badge/pill dialog
         } else if (view instanceof ImageView) {
             ImageView iv = (ImageView) view;
             ColorStateList tint = iv.getImageTintList();

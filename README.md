@@ -13,7 +13,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/asfaraguest/shisen/releases/download/v1.5.19/shisen-release-v1.5.19.apk"><img src="https://img.shields.io/badge/Download-Shisen%20Mobile%20(Stable)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Shisen Mobile Stable APK"></a>
+    <a href="https://github.com/asfaraguest/shisen/releases/download/v1.5.20/shisen-release-v1.5.20.apk"><img src="https://img.shields.io/badge/Download-Shisen%20Mobile%20(Stable)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Shisen Mobile Stable APK"></a>
     <br>
     <a href="https://github.com/asfaraguest/shisen/releases/download/v1.5.18/shisen-tv-release-v1.5.18.apk"><img src="https://img.shields.io/badge/Download-Shisen%20TV%20(Stable)-00B4D8?style=for-the-badge&logo=androidtv&logoColor=white" alt="Download Shisen TV Stable APK"></a>
   </p>
@@ -73,7 +73,7 @@ Integrasi backend mengikuti paritas menu dari [Tatap](https://github.com/asfarag
 APK rilis resmi (signed, production keystore):
 
 - [GitHub Releases](https://github.com/asfaraguest/shisen/releases):
-  - **Mobile (Stable `v1.5.18`):** [`shisen-release-v1.5.19.apk`](https://github.com/asfaraguest/shisen/releases/download/v1.5.19/shisen-release-v1.5.19.apk)
+  - **Mobile (Stable `v1.5.18`):** [`shisen-release-v1.5.20.apk`](https://github.com/asfaraguest/shisen/releases/download/v1.5.20/shisen-release-v1.5.20.apk)
   - **Android TV (Stable `v1.5.18`):** [`shisen-tv-release-v1.5.18.apk`](https://github.com/asfaraguest/shisen/releases/download/v1.5.18/shisen-tv-release-v1.5.18.apk)
 
 > Asset rilis resmi: `shisen-release-*.apk` dan `shisen-tv-release-*.apk`.

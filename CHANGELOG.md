@@ -2,6 +2,16 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.5.20] - 2026-12-28
+
+### Diperbaiki & Diperbarui
+- **ExoPlayer Portrait Layout & Anti-Flicker (`PlayerActivity.java`):**
+  - Menghindari pemanggilan ulang `setResizeMode` dan `requestLayout` saat mode tidak berubah untuk mencegah flicker, menyesuaikan offset `translationY` kontrol tengah portrait (`-14dp`), serta mengatur `controllerShowTimeoutMs` (`3500ms` saat memutar, `0` saat jeda).
+- **Perbaikan UI, Navigasi, Tema & Orientasi (`DetailActivity.java`, `MainActivity.java`, `SettingsDialog.java`, `AnimeThemeManager.java`, `AnimeThemeManagerTest.java`):**
+  - Mempertahankan status loading/rentang episode dan sinopsis saat rebind orientasi di `DetailActivity`, merapikan kondisi paginasi tab personal/Tokusatsu di `MainActivity`, menyempurnakan `SettingsDialog`, serta menjaga radius kapsul/frosted di Android TV dan guard `isDestroyed()` pada dialog tema.
+- **Keandalan Resolver Stream & Subtitle (`StreamResolver.java`, `SubtitleManager.java`):**
+  - Membersihkan cache Miruro saat terjadi error, menambah fallback judul bersih Otakudesu, dan menjaga guard `loadId != currentLoadId.get()` pada callback error `SubtitleManager`.
+
 ## [1.5.19] - 2026-12-28
 
 ### Diperbaiki & Diperbarui

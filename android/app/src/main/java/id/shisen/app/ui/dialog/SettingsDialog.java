@@ -505,12 +505,17 @@ public class SettingsDialog {
 
         populateModelChips(layoutChips, activity, AiSubtitleService.getActiveProvider(activity), etModel);
 
+        final boolean[] skipAutoSaveOnDismiss = {false};
+
         etKey.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(Editable s) {
                 String input = s != null ? s.toString().trim() : "";
+                if (!input.isEmpty()) {
+                    skipAutoSaveOnDismiss[0] = false;
+                }
                 AiSubtitleService.Provider p = AiSubtitleService.Provider.detect(input);
                 if (!input.isEmpty()) {
                     tvBadge.setText(activity.getString(R.string.settings_ai_badge_detected, p.displayName));
@@ -549,12 +554,17 @@ public class SettingsDialog {
         };
 
         if (dialog != null) {
-            dialog.setOnDismissListener(d -> autoSaveTask.run());
+            dialog.setOnDismissListener(d -> {
+                if (!skipAutoSaveOnDismiss[0]) {
+                    autoSaveTask.run();
+                }
+            });
         }
 
         btnSave.setOnClickListener(v -> {
             HapticHelper.performClick(v);
             autoSaveTask.run();
+            skipAutoSaveOnDismiss[0] = true;
 
             String inputKey = etKey.getText().toString().trim();
             if (!inputKey.isEmpty()) {
@@ -579,6 +589,7 @@ public class SettingsDialog {
             etPrompt.setText("");
             tvBadge.setText(activity.getString(R.string.settings_ai_badge_none));
             populateModelChips(layoutChips, activity, AiSubtitleService.Provider.GEMINI, etModel);
+            skipAutoSaveOnDismiss[0] = true;
 
             Toast.makeText(activity, activity.getString(R.string.settings_toast_ai_cleared), Toast.LENGTH_SHORT).show();
         });
@@ -850,6 +861,7 @@ public class SettingsDialog {
 
     private static void executeStorageMigration(Activity activity, String fromType, String toType,
                                                 String targetLabel, Runnable onUpdated) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         AlertDialog progressDialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.storage_title)
                 .setMessage(activity.getString(R.string.storage_migrate_progress, 0))
@@ -868,6 +880,7 @@ public class SettingsDialog {
                         @Override
                         public void onProgress(int percent, String currentItem) {
                             activity.runOnUiThread(() -> {
+                                if (activity.isFinishing() || activity.isDestroyed()) return;
                                 if (progressDialog.isShowing()) {
                                     progressDialog.setMessage(activity.getString(R.string.storage_migrate_progress, percent));
                                 }
@@ -878,6 +891,7 @@ public class SettingsDialog {
                         public void onComplete(boolean success, String errorMessage) {
                             edm.reinitAfterMigration(success ? toType : fromType);
                             activity.runOnUiThread(() -> {
+                                if (activity.isFinishing() || activity.isDestroyed()) return;
                                 if (progressDialog.isShowing()) progressDialog.dismiss();
                                 if (success) {
                                     Toast.makeText(activity,
@@ -893,8 +907,12 @@ public class SettingsDialog {
                             });
                         }
                     });
-            if (!ok && progressDialog.isShowing()) {
-                activity.runOnUiThread(progressDialog::dismiss);
+            if (!ok) {
+                activity.runOnUiThread(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed() && progressDialog.isShowing()) {
+                        progressDialog.dismiss();
+                    }
+                });
             }
         }).start();
     }

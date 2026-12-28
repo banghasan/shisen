@@ -423,6 +423,11 @@ public class StreamResolver {
 
                 @Override
                 public void onError(Throwable t) {
+                    if (anime.anilistId > 0) miruroIdCache.remove("al:" + anime.anilistId);
+                    if (anime.id > 0) miruroIdCache.remove("id:" + anime.id);
+                    if (anime.slug != null && !anime.slug.trim().isEmpty()) {
+                        miruroIdCache.remove(anime.slug.toLowerCase(Locale.US).trim());
+                    }
                     callback.onError(t);
                 }
             });
@@ -716,6 +721,7 @@ public class StreamResolver {
             public void onSuccess(List<Anime> results) {
                 if ((results == null || results.isEmpty()) && anime.title != null && !anime.title.equalsIgnoreCase(searchQ)) {
                     String cleanEn = anime.title.replaceAll("(?i)(season|part|s\\d+|2nd|3rd|4th)\\b", "").trim();
+                    if (cleanEn.isEmpty()) cleanEn = anime.title.trim();
                     OtakudesuScraper.searchAnime(cleanEn, new OtakudesuScraper.Callback<List<Anime>>() {
                         @Override
                         public void onSuccess(List<Anime> res2) {

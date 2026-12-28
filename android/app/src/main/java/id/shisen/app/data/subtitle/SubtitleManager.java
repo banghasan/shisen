@@ -315,6 +315,7 @@ public class SubtitleManager {
 
                 @Override
                 public void onError(String error) {
+                    if (loadId != currentLoadId.get()) return;
                     runOpenSubtitlesFallback(finalSrcCues, title, episode, sourceTrack.url, sourceLang, loadId, forceRefresh);
                 }
             });
@@ -400,6 +401,7 @@ public class SubtitleManager {
     }
 
     private void runOpenSubtitlesFallback(List<SubtitleCue> enCues, String title, int episode, String sourceUrl, String sourceLang, int loadId, boolean forceRefresh) {
+        if (loadId != currentLoadId.get()) return;
         if (listener != null) listener.onSubtitleLoading("Mencari di OpenSubtitles...");
         OpenSubtitlesClient.searchAsync(title, episode, movieContext, "id", new OpenSubtitlesClient.SearchCallback() {
             @Override
@@ -416,6 +418,7 @@ public class SubtitleManager {
 
             @Override
             public void onError(String error) {
+                if (loadId != currentLoadId.get()) return;
                 if (enCues.isEmpty()) {
                     resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
                 } else {
@@ -729,6 +732,7 @@ public class SubtitleManager {
 
             @Override
             public void onError(String error) {
+                if (loadId != currentLoadId.get()) return;
                 fallbackOnlineIdOpenSubtitles(title, episode, loadId, forceRefresh);
             }
         });
@@ -785,6 +789,7 @@ public class SubtitleManager {
 
             @Override
             public void onError(String err) {
+                if (loadId != currentLoadId.get()) return;
                 resolveOnlineSourceThenGtx(title, episode, loadId, forceRefresh);
             }
         });

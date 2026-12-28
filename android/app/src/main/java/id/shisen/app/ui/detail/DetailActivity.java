@@ -1121,6 +1121,8 @@ public class DetailActivity extends AppCompatActivity {
     }
 
     private void rebindOrientationLayout() {
+        boolean wasEpisodesLoading = pbEpisodesLoading != null && pbEpisodesLoading.getVisibility() == View.VISIBLE;
+        int savedRangeIndex = selectedRangeIndex;
         setContentView(R.layout.activity_detail);
         SystemUiHelper.applySystemBarsTheme(this);
         initViews();
@@ -1128,11 +1130,24 @@ public class DetailActivity extends AppCompatActivity {
         applyDetailTheme();
         setupWindowInsets();
         bindAnimeData();
+        if (isSynopsisExpanded && tvSynopsis != null && tvSynopsisToggle != null) {
+            tvSynopsis.setMaxLines(Integer.MAX_VALUE);
+            tvSynopsisToggle.setText(getString(R.string.detail_hide));
+        }
         setupEpisodeRecycler();
         if (!allEpisodeList.isEmpty()) {
             setupEpisodeData(new ArrayList<>(allEpisodeList));
-        } else if (pbEpisodesLoading != null) {
-            pbEpisodesLoading.setVisibility(View.VISIBLE);
+            if (allEpisodeList.size() > 50 && layoutEpisodeRanges != null
+                    && savedRangeIndex >= 0 && savedRangeIndex < layoutEpisodeRanges.getChildCount()) {
+                selectEpisodeRange(savedRangeIndex);
+            }
+            if (pbEpisodesLoading != null) {
+                pbEpisodesLoading.setVisibility(wasEpisodesLoading ? View.VISIBLE : View.GONE);
+            }
+        } else {
+            if (pbEpisodesLoading != null) {
+                pbEpisodesLoading.setVisibility(wasEpisodesLoading ? View.VISIBLE : View.GONE);
+            }
             refreshDetailDbStatesAsync();
         }
         if (cachedRelationsResult != null) {
@@ -1566,6 +1581,7 @@ public class DetailActivity extends AppCompatActivity {
                         applyLoadedEpisodes(null, mergeCompletedLocalDownloads(episodes, anime.slug, localDls));
                     } else {
                         mainHandler.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
                             if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
                         });
                     }
@@ -1574,6 +1590,7 @@ public class DetailActivity extends AppCompatActivity {
                 @Override
                 public void onError(Throwable t) {
                     mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
                         if (allEpisodeList == null || allEpisodeList.isEmpty()) {
                             Toast.makeText(DetailActivity.this, R.string.error_load_tokusatsu, Toast.LENGTH_SHORT).show();
@@ -1846,12 +1863,15 @@ public class DetailActivity extends AppCompatActivity {
         }
         FeedCache.getInstance(this).saveEpisodeList(anime.slug, filtered);
         mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
             if (pbEpisodesLoading != null) pbEpisodesLoading.setVisibility(View.GONE);
             anime.airedEpisodesCount = filtered.size();
             setupEpisodeData(filtered);
 
-            if (PlaybackDataHolder.hasData() && PlaybackDataHolder.getAnime() != null &&
-                    (PlaybackDataHolder.getAnime().id == anime.id || anime.slug.equals(PlaybackDataHolder.getAnime().slug))) {
+            Anime playingAnime = PlaybackDataHolder.getAnime();
+            if (PlaybackDataHolder.hasData() && playingAnime != null && anime != null &&
+                    ((anime.id > 0 && playingAnime.id == anime.id)
+                            || (anime.slug != null && java.util.Objects.equals(anime.slug, playingAnime.slug)))) {
                 PlaybackDataHolder.set(anime, allEpisodeList, PlaybackDataHolder.getIndex());
             }
             triggerAutoPlayIfPending();
@@ -1918,6 +1938,7 @@ public class DetailActivity extends AppCompatActivity {
             @Override
             public void onError(Throwable t) {
                 mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (cachedRel == null) {
                         if (layoutRelatedSeasons != null) layoutRelatedSeasons.setVisibility(View.GONE);
                         if (layoutRelatedMovies != null) layoutRelatedMovies.setVisibility(View.GONE);
@@ -1977,6 +1998,7 @@ public class DetailActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
         id.shisen.app.data.download.EpisodeDownloadManager.getInstance(this).removeListener(downloadListener);
         if (isFinishing()) {

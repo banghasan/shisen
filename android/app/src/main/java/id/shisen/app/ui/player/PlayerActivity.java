@@ -921,8 +921,10 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (playerView != null) {
             int targetMode = getEffectiveResizeMode();
-            playerView.setResizeMode(targetMode);
-            playerView.post(playerView::requestLayout);
+            if (playerView.getResizeMode() != targetMode) {
+                playerView.setResizeMode(targetMode);
+                playerView.post(playerView::requestLayout);
+            }
         }
     }
 
@@ -982,7 +984,7 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 }
                 // Geser visual ke atas di Portrait via translationY agar tidak memicu useMinimalMode() Media3
-                float targetTransY = (isLandscape || PlayerKeys.isTv()) ? 0f : -dpToPx(28);
+                float targetTransY = (isLandscape || PlayerKeys.isTv()) ? 0f : -dpToPx(14);
                 if (Float.compare(centerControls.getTranslationY(), targetTransY) != 0) {
                     centerControls.setTranslationY(targetTransY);
                 }
@@ -1612,6 +1614,9 @@ public class PlayerActivity extends AppCompatActivity {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 updateKeepScreenOn(isPlaying);
+                if (playerView != null) {
+                    playerView.setControllerShowTimeoutMs(isPlaying ? 3500 : 0);
+                }
                 if (btnExoPlayPause instanceof ImageView) {
                     ((ImageView) btnExoPlayPause).setImageResource(isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
                 }

@@ -168,8 +168,9 @@ public class AnimeThemeManagerTest {
 
     @Test
     public void testThemeCornerRadiusAndBottomDockHelpers() {
-        assertEquals(0f, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_NEON_BLUE, 14f), 0.001f);
-        assertEquals(0f, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_AINCRAD, 14f), 0.001f);
+        float expectedSaoRadius = id.shisen.app.ui.player.PlayerKeys.isTv() ? 14f : 0f;
+        assertEquals(expectedSaoRadius, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_NEON_BLUE, 14f), 0.001f);
+        assertEquals(expectedSaoRadius, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_AINCRAD, 14f), 0.001f);
         assertEquals(0f, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_CATPPUCCIN, 14f), 0.001f);
         assertEquals(2f, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_MANGA_INK, 14f), 0.001f);
         assertEquals(4f, AnimeThemeManager.getThemeCornerRadiusDpForTheme(AnimeThemeManager.THEME_YORHA, 14f), 0.001f);
