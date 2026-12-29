@@ -37,6 +37,8 @@
     <dimen name="text_badge">9.5sp</dimen>
 
     <!-- Player Dimensions -->
+    <!-- Mencegah Media3 menambahkan +52dp bottomMargin ke exo_progress (memutus infinite minimal-mode flicker di portrait) -->
+    <dimen name="exo_styled_progress_margin_bottom">0dp</dimen>
     <dimen name="player_title_text_size">16sp</dimen>
     <dimen name="tv_overscan_horizontal">0dp</dimen>
     <dimen name="tv_overscan_vertical">0dp</dimen>

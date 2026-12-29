@@ -1104,6 +1104,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             ViewCompat.requestApplyInsets(root != null ? root : flPlayerWrapper);
             boolean isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+            layoutController.updateControllerResponsiveLayout(false, isControllerVisible || (!isInPip && !gestureController.isScreenLocked()));
             if (!isInPip && !gestureController.isScreenLocked() && playerView != null) {
                 playerView.showController();
             }
@@ -1111,7 +1112,7 @@ public class PlayerActivity extends AppCompatActivity {
         layoutController.applyEffectiveResizeMode();
         layoutController.applySubtitleStyle();
         if (playerView != null) {
-            playerView.post(() -> layoutController.updateControllerResponsiveLayout(useLandscapeLayout, isControllerVisible));
+            layoutController.updateControllerResponsiveLayout(useLandscapeLayout, isControllerVisible);
         }
     }
 

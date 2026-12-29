@@ -24,6 +24,7 @@
             android:clipChildren="true"
             android:clipToPadding="true"
             app:controller_layout_id="@layout/custom_exo_control_view"
+            app:animation_enabled="false"
             app:use_controller="true"
             app:show_timeout="3500"
             app:show_next_button="true"

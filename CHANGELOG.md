@@ -2,6 +2,13 @@
 
 Semua perubahan pada Menatap didokumentasikan di berkas ini mengikuti kaidah [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [1.6.4] - 2026-12-29
+
+### Diperbaiki
+- **Infinite Flicker HUD ExoPlayer di Portrait Pasca Fullscreen (`dimens.xml`, `PlayerActivity.java`, `activity_player.xml`, `PlayerLayoutController.java`):**
+  - Meng-override `exo_styled_progress_margin_bottom` menjadi `0dp` untuk memutus osilasi `isMinimalMode` (`true ↔ false`) pada `PlayerControlViewLayoutManager` Media3 ketika `exo_progress` berada di dalam `exo_bottom_bar`.
+  - Memanggil `updateControllerResponsiveLayout()` secara sinkron sebelum `playerView.showController()` pada transisi keluar fullscreen ke portrait, menonaktifkan `app:animation_enabled` agar tidak terjadi double `translationY`, serta menambah guard orientasi pada `OnLayoutChangeListener`.
+
 ## [1.6.3] - 2026-12-28
 
 ### Diperbaiki (42 Temuan Audit & Deep Audit)

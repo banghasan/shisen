@@ -340,6 +340,9 @@ class PlayerLayoutController {
             int h = bottom - top;
             if (w <= 0 || h <= 0) return;
             if (w > h) {
+                if (!PlayerKeys.isTv() && activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
+                    return;
+                }
                 boolean wrapperMismatch = activity.flPlayerWrapper != null && activity.flPlayerWrapper.getHeight() < h - (int) dpToPx(8);
                 boolean portraitPanelVisible = activity.layoutPortraitBottom != null && activity.layoutPortraitBottom.getVisibility() == View.VISIBLE;
                 if (!isLandscapeLayoutActive() || wrapperMismatch || portraitPanelVisible) {
